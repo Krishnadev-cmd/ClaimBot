@@ -1,0 +1,34 @@
+{
+  "name": "claimbot",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "ClaimBot: a bidding marketplace for GitHub issues with an AI check-in agent. One Next.js app: dashboard, API routes and background agent.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "node --test --test-concurrency=1 tests/"
+  },
+  "dependencies": {
+    "@phosphor-icons/react": "2.1.7",
+    "mysql2": "3.24.6",
+    "next": "16.4.5",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.5",
+    "tailwindcss": "^4",
+    "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

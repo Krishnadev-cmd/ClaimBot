@@ -1,0 +1,23 @@
+# Secrets: only .env.example belongs in git
+.env
+.env.local
+.env.*.local
+
+# Local databases (the SQLite file used for local runs and tests)
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

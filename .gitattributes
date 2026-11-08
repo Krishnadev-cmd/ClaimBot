@@ -1,0 +1,6 @@
+# Store and check out text files with LF, whatever the machine, so Linux build servers
+# and Windows laptops see identical files.
+* text=auto eol=lf
+*.svg text eol=lf
+*.png binary
+*.ico binary
