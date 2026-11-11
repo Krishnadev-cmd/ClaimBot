@@ -1,24 +1,39 @@
 // "Your work": the signed-in person's page, laid out like a GitHub profile.
+//
+//   left    who you are, trust, record, away mode, badges
+//   right   what you hold (with one click updates), your offers, issues picked for you,
+//           how to raise your trust, and your history
 
 import Link from "next/link";
 import { DeadlineBar, TrustLine, TrustRing } from "@/components/charts/Charts";
+import { AwayCard, CheckinReply, CopyText, WatchButton } from "@/components/me/MeActions";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { Avatar, Blankslate, IssueIcon, StatusLabel } from "@/components/ui/primitives";
 import { OUTCOME, duration, promise, until } from "@/lib/format";
+import { awayPeriods, coaching, recommendations } from "@/server/me";
 import { getHealth, getMyWork, getRules } from "@/server/queries";
-import { requireSession } from "@/server/session";
+import { requireSession, siteOrigin } from "@/server/session";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your work" };
 
+const OUTCOME_LABEL: Record<string, string> = { on_time: "On time", late: "Late", withdrew: "Hand back", abandoned: "Go quiet" };
+
 export default async function MePage() {
   const me = await requireSession();
-  const [work, health] = await Promise.all([getMyWork(me.login), getHealth()]);
+  const [work, health, away, coach, picks] = await Promise.all([
+    getMyWork(me.login),
+    getHealth(),
+    awayPeriods(me.login),
+    coaching(me.login),
+    recommendations(me.login),
+  ]);
   const rules = getRules();
   const r = work.record;
   const holding = r?.assignments.filter((x) => !x.assignment.ended_at) ?? [];
   const finished = r?.assignments.filter((x) => x.assignment.ended_at) ?? [];
   const now = health.now;
+  const origin = await siteOrigin();
 
   return (
     <div className="grid gap-8 md:grid-cols-[256px_minmax(0,1fr)] lg:grid-cols-[296px_minmax(0,1fr)]">
@@ -41,6 +56,12 @@ export default async function MePage() {
             <span className="label tone-purple">
               <Icon name="shield" className="size-3" />
               Admin
+            </span>
+          )}
+          {away.some((p) => p.active) && (
+            <span className="label tone-blue">
+              <Icon name="moon" className="size-3" />
+              Away
             </span>
           )}
           <span className="label">{r ? `${r.active} of ${rules.max_active_issues} slots in use` : "New contributor"}</span>
@@ -67,6 +88,32 @@ export default async function MePage() {
           ))}
         </dl>
 
+        <AwayCard periods={away} today={now} />
+
+        {/* Badges */}
+        <section className="box p-4">
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Icon name="trophy" className="text-muted" /> Badges
+          </h2>
+          {coach.badges.length === 0 ? (
+            <p className="mt-2 text-xs text-muted">Finish your first issue to earn one.</p>
+          ) : (
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {coach.badges.map((b) => (
+                <li key={b.id} title={b.detail} className={`label ${b.tone}`}>
+                  <Icon name={b.id === "streak" ? "bolt" : b.id === "trusted" ? "shield" : "check-circle"} className="size-3" />
+                  {b.label}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-4 text-xs font-semibold">Show it on your GitHub profile</p>
+          {/* eslint-disable-next-line @next/next/no-img-element -- our own small SVG badge */}
+          <img src={`/api/badge/${encodeURIComponent(me.login)}`} alt={`ClaimBot trust badge for ${me.login}`} className="mt-2 h-5" />
+          <p className="mt-2 mb-1 text-xs text-muted">Paste this into your README:</p>
+          <CopyText value={`![ClaimBot trust](${origin}/api/badge/${encodeURIComponent(me.login)})`} label="Badge markdown" />
+        </section>
+
         {r && r.history.length > 0 && (
           <div className="box p-3">
             <p className="mb-1 text-xs font-semibold text-muted">Trust over time</p>
@@ -77,48 +124,56 @@ export default async function MePage() {
 
       {/* --- Work ------------------------------------------------------------------------------ */}
       <div className="min-w-0 space-y-6">
-        <Group title="Holding now" icon="person" count={holding.length} i={1}>
+        <Group
+          title="Holding now"
+          icon="person"
+          count={holding.length}
+          action={
+            <Link href="/calendar" className="btn btn-sm">
+              <Icon name="calendar" className="size-3" />
+              Calendar
+            </Link>
+          }
+        >
           {holding.length === 0 ? (
             <Blankslate icon="issue-open" title="You are not holding an issue">
-              Pick one from the list below and comment <code className="kbd">/claim 3 days</code> on it.
+              Pick one below and press Claim, or comment <code className="kbd">/claim 3 days</code> on GitHub.
             </Blankslate>
           ) : (
-            <div className="grid gap-3 p-3 sm:grid-cols-2">
+            <div className="grid gap-3 p-3 lg:grid-cols-2">
               {holding.map(({ issue_id, repo, number, title, status, assignment: a }) => (
-                <Link key={a.id} href={`/issues/${issue_id}`} className="lift flex flex-col rounded-md border border-line p-4">
-                  <p className="flex items-center gap-1 text-xs text-muted">
-                    <IssueIcon status={status} className="size-3.5" />
-                    {repo} #{number}
-                  </p>
-                  <h3 className="mt-1 font-semibold text-accent">{title}</h3>
-                  <div className="mt-2">
+                <article key={a.id} className="flex flex-col gap-3 rounded-md border border-line p-4">
+                  <Link href={`/issues/${issue_id}`} className="group">
+                    <p className="flex items-center gap-1 text-xs text-muted">
+                      <IssueIcon status={status} className="size-3" />
+                      {repo} #{number}
+                    </p>
+                    <h3 className="mt-1 font-semibold text-accent group-hover:underline">{title}</h3>
+                  </Link>
+                  <div>
                     <StatusLabel status={status} size="sm" />
                   </div>
-                  <div className="mt-auto pt-4">
-                    {status === "in_review" ? (
-                      <p className="text-xs text-muted">PR open · clock paused</p>
-                    ) : (
-                      <>
+                  {status === "in_review" ? (
+                    <p className="text-xs text-muted">Pull request in review, so your clock is paused.</p>
+                  ) : (
+                    <>
+                      <div>
                         <DeadlineBar from={a.assigned_at} to={a.due_at} now={now} />
                         <p className={`mt-1 flex justify-between text-xs ${a.hours_left < 0 ? "font-semibold text-danger" : "text-muted"}`}>
                           <span>promised {promise(a.promised_hours)}</span>
                           <span>{a.hours_left < 0 ? `${duration(a.hours_left)} overdue` : `${duration(a.hours_left)} left`}</span>
                         </p>
-                      </>
-                    )}
-                    {a.waiting_since && (
-                      <p className="mt-2 flex items-center gap-1 text-xs font-medium text-severe">
-                        <span className="size-1.5 rounded-full bg-severe" /> The agent is waiting for your reply
-                      </p>
-                    )}
-                  </div>
-                </Link>
+                      </div>
+                      <CheckinReply issueId={issue_id} waiting={!!a.waiting_since} />
+                    </>
+                  )}
+                </article>
               ))}
             </div>
           )}
         </Group>
 
-        <Group title="Your open offers" icon="hourglass" count={work.offers.length} i={2}>
+        <Group title="Your open offers" icon="hourglass" count={work.offers.length}>
           {work.offers.length === 0 ? (
             <p className="px-4 py-4 text-sm text-muted">No offers waiting on a round.</p>
           ) : (
@@ -134,29 +189,90 @@ export default async function MePage() {
           )}
         </Group>
 
-        <Group title="Open for bids" icon="issue-open" count={work.open_to_bid.length} i={3}>
-          {work.open_to_bid.length === 0 ? (
-            <p className="px-4 py-4 text-sm text-muted">Nothing is open for bids right now.</p>
+        <Group title="Picked for you" icon="sparkle" count={picks.length}>
+          {picks.length === 0 ? (
+            <p className="px-4 py-4 text-sm text-muted">Nothing is open for bids right now. Watch an issue to hear when it opens.</p>
           ) : (
-            work.open_to_bid.map((issue) => (
-              <Row
-                key={issue.id}
-                href={`/issues/${issue.id}`}
-                status={issue.status}
-                title={issue.title}
-                meta={`#${issue.number} · ${issue.offers} offer${issue.offers === 1 ? "" : "s"} · closes ${issue.bidding_closes_at ? until(issue.bidding_closes_at, now) : "soon"}`}
-                action={
-                  <span className="btn btn-sm">
-                    Bid <Icon name="arrow-right" className="size-3.5" />
-                  </span>
-                }
-              />
+            picks.slice(0, 6).map((p) => (
+              <div key={p.issue.id} className="flex flex-wrap items-center gap-3 border-t border-line-muted px-4 py-3 first:border-0">
+                <IssueIcon status={p.issue.status} />
+                <Link href={`/issues/${p.issue.id}`} className="group min-w-0 flex-1">
+                  <p className="truncate font-semibold group-hover:text-accent">{p.issue.title}</p>
+                  <p className="mt-1 flex flex-wrap gap-1">
+                    {p.reasons.length === 0 ? (
+                      <span className="text-xs text-muted">#{p.issue.number} · open for bids</span>
+                    ) : (
+                      p.reasons.map((why) => (
+                        <span key={why} className="label h-5 px-2">
+                          {why}
+                        </span>
+                      ))
+                    )}
+                  </p>
+                </Link>
+                <WatchButton issueId={p.issue.id} watching={p.watching} size="sm" />
+                <Link href={`/issues/${p.issue.id}`} className="btn btn-sm btn-primary">
+                  Claim
+                </Link>
+              </div>
             ))
           )}
         </Group>
 
+        {/* Coaching */}
+        <Group title="Raise your trust" icon="graph" count={undefined}>
+          <div className="grid gap-4 p-4 lg:grid-cols-2">
+            <div>
+              {coach.next_milestone !== null && coach.on_time_to_milestone !== null ? (
+                <p className="text-sm">
+                  <strong className="text-2xl font-semibold tabular-nums">{coach.on_time_to_milestone}</strong> more on time finish
+                  {coach.on_time_to_milestone === 1 ? "" : "es"} take{coach.on_time_to_milestone === 1 ? "s" : ""} you from{" "}
+                  <span className="font-mono">{coach.trust.toFixed(2)}</span> to{" "}
+                  <span className="font-mono">{coach.next_milestone.toFixed(2)}</span>.
+                </p>
+              ) : (
+                <p className="text-sm">You are at the top of the scale. Keep finishing on time to stay there.</p>
+              )}
+              <ul className="mt-3 space-y-2">
+                {coach.tips.map((t) => (
+                  <li key={t} className="flex gap-2 text-sm text-muted">
+                    <Icon name="arrow-right" className="mt-0.5 size-3 text-accent" />
+                    <span className="text-pretty">{t}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-semibold text-muted">Your next ending would move trust to</p>
+              <ul className="space-y-2">
+                {coach.next_outcome.map((o) => {
+                  const delta = o.after - coach.trust;
+                  return (
+                    <li key={o.outcome} className="flex items-center gap-3 text-sm">
+                      <span className={`label w-24 justify-center ${OUTCOME[o.outcome]?.tone ?? ""}`}>{OUTCOME_LABEL[o.outcome]}</span>
+                      <span className="h-2 flex-1 overflow-hidden rounded-full bg-neutral">
+                        <span
+                          className={`block h-full rounded-full ${delta >= 0 ? "bg-success" : "bg-danger"}`}
+                          style={{ width: `${o.after * 100}%` }}
+                        />
+                      </span>
+                      <span className="w-24 text-right font-mono text-xs">
+                        {o.after.toFixed(2)}{" "}
+                        <span className={delta >= 0 ? "text-success" : "text-danger"}>
+                          ({delta >= 0 ? "+" : ""}
+                          {delta.toFixed(2)})
+                        </span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </div>
+        </Group>
+
         {finished.length > 0 && (
-          <Group title="History" icon="history" count={finished.length} i={4}>
+          <Group title="History" icon="history" count={finished.length}>
             {finished.map(({ issue_id, number, title, status, assignment: a }) => (
               <Row
                 key={a.id}
@@ -176,11 +292,24 @@ export default async function MePage() {
   );
 }
 
-function Group({ title, icon, count, children }: { title: string; icon: IconName; count: number; i: number; children: React.ReactNode }) {
+function Group({
+  title,
+  icon,
+  count,
+  action,
+  children,
+}: {
+  title: string;
+  icon: IconName;
+  count: number | undefined;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
     <section>
       <h2 className="mb-2 flex items-center gap-2 text-base font-semibold">
-        <Icon name={icon} className="text-muted" /> {title} <span className="counter">{count}</span>
+        <Icon name={icon} className="text-muted" /> {title} {count !== undefined && <span className="counter">{count}</span>}
+        {action && <span className="ml-auto">{action}</span>}
       </h2>
       <div className="box overflow-hidden">{children}</div>
     </section>

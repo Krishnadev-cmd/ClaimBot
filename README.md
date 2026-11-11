@@ -38,7 +38,7 @@ trust.
 
 ## Run it locally
 
-You need **Node 22.13 or newer** (it has SQLite built in). MySQL is optional for trying it
+You need **Node 22.13 or newer** (it has SQLite built in). No database server is needed for trying it
 out.
 
 ```bash
@@ -53,18 +53,20 @@ user: `maintainer` sees the admin page, the others are contributors with their o
 With no `.env`, ClaimBot runs in development with a local SQLite file (`claimbot.db`), so
 it works straight away. Behind the corporate proxy `npm install` can take several minutes.
 
-### Use MySQL
+### The database
 
-Create the database once (in the `mysql` client or MySQL Workbench):
+| | Development | Production |
+|---|---|---|
+| Database | a local SQLite file, `claimbot.db` (nothing to install) | **Supabase** (PostgreSQL), required |
+| `DATABASE_URL` | empty | Supabase's session pooler connection string |
 
-```sql
-CREATE DATABASE claimbot CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+Tables are created and kept up to date by numbered migrations (`src/server/schema.ts`) every
+time the server starts. To apply them as a separate deploy step, or to see a database's
+schema version:
+
+```bash
+npm run migrate
 ```
-
-Copy `.env.example` to `.env` and set `DATABASE_URL`, for example
-`mysql://root:yourpassword@localhost:3306/claimbot`. If the password contains `@ : / #`,
-URL-encode it (`@` becomes `%40`). Tables are created on first start. Restart `npm run dev`
-after changing `.env`.
 
 ### Try the demo (simulate mode)
 
@@ -84,39 +86,41 @@ Development fakes GitHub and lets you fast-forward time.
 
 ## Use the AI
 
-The agent uses **Azure OpenAI (gpt-4o)** and signs in with your Azure login, so there is no
-API key to manage. Sign in once before starting the app:
+The agent uses **OpenAI GPT-OSS 120B hosted on Groq** through its OpenAI-compatible
+API. Create an API key at [Groq Console](https://console.groq.com/keys) and set it in
+`.env` (keep the key on the server):
 
-```bash
-az login
-```
-
-Your account needs the **Cognitive Services OpenAI User** role on the Azure OpenAI resource.
-In `.env`:
-
-```
+```dotenv
 LLM_ENABLED=true
-AZURE_OPENAI_ENDPOINT=https://<your-resource>.cognitiveservices.azure.com/
-AZURE_OPENAI_DEPLOYMENT=gpt-4o
-AZURE_OPENAI_API_VERSION=2025-01-01-preview
+GROQ_API_KEY=your-groq-api-key
+GROQ_MODEL=openai/gpt-oss-120b
 ```
 
-When deployed to Azure (App Service, Container Apps) the app's managed identity is used
-instead of `az login`. If no login is found or a call fails, the agent falls back to simple
-keyword rules for that reply, so the board keeps moving. `LLM_ENABLED=false` uses the
-keyword rules only. The dashboard header shows which one is active, and every reply on the
-timeline is tagged with how it was read, for example `AI: needs time` or `rules: working`.
+Use Groq's Free plan to stay within its free allowance. The model is subject to
+[free-plan rate limits](https://console.groq.com/docs/rate-limits); paid-plan usage
+is billed by Groq. `GROQ_MODEL` can also be `openai/gpt-oss-20b`.
+Restart the app after changing settings.
+
+If the key is missing, a request fails (including rate limits), or the model returns
+invalid decisions, the agent falls back to keyword rules so the board keeps moving.
+`LLM_ENABLED=false` uses keyword rules only. Every reply on the timeline is tagged
+with how it was read, for example `AI: needs time` or `rules: working`.
 
 ## Go live (production, GitHub OAuth)
 
-1. **Create a GitHub OAuth App**: GitHub → Settings → Developer settings → OAuth Apps → New.
+1. **Create a Supabase project** and copy its connection string: Project settings →
+   Database → Connection string → *Session pooler*. Download the CA certificate on the same
+   page (*SSL configuration*). ClaimBot connects to Postgres directly; it needs no Supabase
+   API key.
+2. **Create a GitHub OAuth App**: GitHub → Settings → Developer settings → OAuth Apps → New.
    Homepage URL = your address (`APP_URL`); Authorization callback URL =
    `APP_URL/api/auth/github/callback`. Copy the client ID and generate a client secret.
-2. **Fill in `.env`**:
+3. **Fill in `.env`**:
    ```
    APP_ENV=production
    APP_URL=https://claimbot.example.com
-   DATABASE_URL=mysql://claimbot:…@db-host:3306/claimbot
+   DATABASE_URL=postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+   DATABASE_CA_CERT=./supabase-ca.crt
    SESSION_SECRET=<at least 32 random characters>
    ADMIN_LOGINS=your-github-login,claimbot-bot
    GITHUB_CLIENT_ID=…
@@ -127,20 +131,20 @@ timeline is tagged with how it was read, for example `AI: needs time` or `rules:
    `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
    In production ClaimBot **refuses to start** if any of these is missing or too weak, and
    prints one line per problem, so a misconfigured server never runs half working.
-3. **Build and start** it as a long-running server: `npm run build` then `npm start`
+4. **Build and start** it as a long-running server: `npm run build` then `npm start`
    (Node 22.13 or newer). Run **one** instance: the agent's timer and the one-writer queue
    live in that process. If a second instance is started by mistake, a database lease keeps
    it from running the agent's routine twice, but webhooks would still race, so do not
    scale out. It must be reachable from GitHub over https; for a trial use a tunnel such as
    `ngrok http 3000` and set `APP_URL` to the tunnel's address. Point your host's health
    check at `/api/health` (200 when the database answers, 503 when it does not).
-4. **Sign in** with GitHub as an admin, open **Admin**, and press **Connect GitHub**. GitHub
+5. **Sign in** with GitHub as an admin, open **Admin**, and press **Connect GitHub**. GitHub
    asks for `repo` and `admin:repo_hook`; that token (stored encrypted) is what ClaimBot
    uses to comment, assign, label and create webhooks. Best practice: sign in as a dedicated
    bot account for this step, since ClaimBot ignores the connected account's comments.
-5. Under **Repositories**, switch ClaimBot on for a repository. It creates the webhook for
+6. Under **Repositories**, switch ClaimBot on for a repository. It creates the webhook for
    you (URL, secret and the four events).
-6. Add the `help wanted` label to an issue.
+7. Add the `help wanted` label to an issue.
 
 Contributors only ever grant `read:user` when they sign in. A personal `GITHUB_TOKEN` still
 works and wins over the connection if you prefer setting up webhooks by hand.
@@ -160,8 +164,15 @@ Set `CLAIMERS=collaborators` to let only people with access to the repository bi
   the full error under the same reference.
 - **Headers**: Content-Security-Policy, X-Frame-Options, HSTS, nosniff, Referrer-Policy,
   Permissions-Policy, and no `X-Powered-By`.
-- **Schema**: numbered migrations run once each at start-up (`src/server/schema.ts`). To
-  change the schema, append a step; never edit one that has shipped.
+- **Schema**: numbered migrations run once each at start-up (`src/server/schema.ts`), or
+  with `npm run migrate`. To change the schema, append a step; never edit one that has shipped.
+- **Supabase lock-down**: Supabase serves every table in `public` through its REST API to
+  anyone with the project's anon key. ClaimBot turns on row level security for each of its
+  tables and revokes all access from the API roles (`anon`, `authenticated`) on every
+  start, so that API returns nothing. ClaimBot's own connection owns the tables.
+- **Database connection**: TLS to Supabase, with the certificate verified when
+  `DATABASE_CA_CERT` is set; 15 second statement timeout; a small pool (`DATABASE_POOL_MAX`).
+  The stored GitHub token is encrypted before it reaches the database.
 
 ## Rules you can tune
 
@@ -209,11 +220,12 @@ src/
     auth.ts, session.ts    sign-in: signed session cookies, GitHub OAuth, encrypted tokens
     repos.ts               switching ClaimBot on for a repository (creates its webhook)
     runtime.ts             database, clock, GitHub, agent; run() = one writer + one transaction
-    db.ts, schema.ts       MySQL or SQLite behind one small interface; the tables
+    db.ts, schema.ts       PostgreSQL (Supabase), MySQL or SQLite behind one small interface;
+                           the tables, migrations and the Supabase lock-down
     models.ts, store.ts    row types; load rows as objects and save only what changed
     queries.ts             what pages and GET routes read
     core/                  pure logic: scoring, commands, messages, enums
-    ai/                    the agent: Azure OpenAI over fetch, prompts, keyword fallback
+    ai/                    the agent: Groq over fetch, prompts, keyword fallback
     services/              the rules: board (GitHub events), market (bids, award,
                            release), checkins (the agent's routine and replies)
     github/                Live / Fake client, webhook verify + dispatch
@@ -228,6 +240,13 @@ Run the tests (in-memory SQLite, fake GitHub, keyword rules, so no network):
 
 ```bash
 npm test
+```
+
+Run the same tests against real PostgreSQL, the database Supabase runs (PGlite, an
+in-memory PostgreSQL; nothing to install):
+
+```bash
+npm run test:postgres
 ```
 
 ## Next steps worth doing

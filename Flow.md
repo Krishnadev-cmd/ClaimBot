@@ -181,7 +181,7 @@ sequenceDiagram
     participant S as market.ts / checkins.ts
     participant ST as store.ts
     participant DB as MySQL (or SQLite)
-    participant AI as Azure OpenAI
+    participant AI as Groq (OpenAI GPT-OSS)
 
     GH->>R: POST /api/webhooks/github
     R->>W: event, delivery id, signature, raw body
@@ -280,7 +280,7 @@ src/
     sim.ts             the simulator's actions
     http.ts            JSON and error helpers for the routes
     core/              pure logic: scoring, commands, messages, enums
-    ai/                agent.ts, azure.ts (fetch + az login token), prompts.ts, fallback.ts
+    ai/                agent.ts, groq.ts (fetch + API key), prompts.ts, fallback.ts
     services/          bot.ts (helpers), board.ts (events), market.ts (bids, award,
                        release), checkins.ts (routine, replies)
     github/            client.ts (Live / Fake), webhooks.ts (verify + dispatch), receive.ts

@@ -2,6 +2,7 @@ import { AutoRefresh } from "@/components/shell/AutoRefresh";
 import { CommandPalette } from "@/components/shell/CommandPalette";
 import { DevBar } from "@/components/shell/DevBar";
 import { TabNav, type Tab } from "@/components/shell/TabNav";
+import { NotificationBell } from "@/components/shell/NotificationBell";
 import { UserMenu } from "@/components/shell/UserMenu";
 import { ThemeToggle } from "@/components/ui/client";
 import { Icon } from "@/components/ui/Icon";
@@ -9,6 +10,7 @@ import { Logo } from "@/components/ui/primitives";
 import { FINISHED } from "@/lib/format";
 import { getHealth, getSimState, listIssues } from "@/server/queries";
 import { settings } from "@/server/runtime";
+import { notifications } from "@/server/me";
 import { requireSession } from "@/server/session";
 
 export const dynamic = "force-dynamic";
@@ -29,11 +31,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   });
   const issues = health ? await listIssues().catch(() => []) : [];
   const sim = development && health ? getSimState() : null;
+  const inbox = health ? await notifications(me.login).catch(() => ({ items: [], unread: 0 })) : { items: [], unread: 0 };
   const mine = issues.filter((i) => i.holder?.toLowerCase() === me.login.toLowerCase() && !FINISHED.includes(i.status)).length;
 
   const tabs: Tab[] = [
     { href: "/board", label: "Board", icon: "board", match: ["/issues"], count: issues.filter((i) => !FINISHED.includes(i.status)).length },
     { href: "/me", label: "Your work", icon: "person", count: mine },
+    { href: "/calendar", label: "Calendar", icon: "calendar" },
     { href: "/contributors", label: "Contributors", icon: "people" },
     { href: "/rules", label: "Rules", icon: "book" },
     ...(admin ? [{ href: "/admin", label: "Admin", icon: "shield" as const }] : []),
@@ -64,7 +68,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <span
                 className="hidden h-8 items-center gap-2 rounded-md border border-line px-2 text-xs lg:inline-flex"
                 title={
-                  health.ai_enabled ? "Replies are read by the language model" : "Set LLM_ENABLED=true and run az login to use Azure OpenAI"
+                  health.ai_enabled ? "Replies are read by the language model" : "Set LLM_ENABLED=true and GROQ_API_KEY to use Groq"
                 }
               >
                 <span className={` size-2 rounded-full ${health.ai_enabled ? "bg-success" : "bg-muted"}`} />
@@ -73,6 +77,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </span>
             )}
             <ThemeToggle />
+            <NotificationBell items={inbox.items} unread={inbox.unread} now={health?.now ?? new Date().toISOString()} />
             <UserMenu login={me.login} name={me.name} avatar={me.avatar} admin={admin} development={development} />
           </div>
         </div>

@@ -8,11 +8,15 @@ import { notFound } from "next/navigation";
 import { DeadlineBar } from "@/components/charts/Charts";
 import { Composer, PrActions } from "@/components/issue/Composer";
 import { Offers } from "@/components/issue/Offers";
+import { BidPanel } from "@/components/me/BidPanel";
+import { CheckinReply, WatchButton } from "@/components/me/MeActions";
 import { Comment, Timeline } from "@/components/issue/Timeline";
 import { Icon } from "@/components/ui/Icon";
 import { Avatar, StatePill, StatusLabel } from "@/components/ui/primitives";
 import { FINISHED, OUTCOME, STATUS, dateTime, duration, promise, until } from "@/lib/format";
+import { watching } from "@/server/me";
 import { getHealth, getIssue, getRules, getSimState } from "@/server/queries";
+import { requireSession } from "@/server/session";
 
 export const dynamic = "force-dynamic";
 
@@ -27,13 +31,18 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
   const issue = Number.isInteger(Number(id)) ? await getIssue(Number(id)) : null;
   if (!issue) notFound();
 
+  const me = await requireSession();
   const health = await getHealth();
+  const watched = (await watching(me.login)).has(issue.id);
   const rules = getRules();
   const sim = health.mode === "simulate" ? getSimState() : null;
   const a = issue.holder_assignment;
   const past = issue.assignments.filter((x) => x.ended_at);
   const opener = issue.events[0]?.at ?? issue.created_at;
   const finished = FINISHED.includes(issue.status);
+  const iHold = !!a && a.login.toLowerCase() === me.login.toLowerCase();
+  const myOffer = issue.bids.find((b) => b.round === issue.round && b.login.toLowerCase() === me.login.toLowerCase());
+  const myBid = !!myOffer;
 
   return (
     <article>
@@ -43,8 +52,10 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
           <Link href="/board" className="inline-flex items-center gap-1 text-muted hover:text-accent">
             <Icon name="chevron-right" className="size-3.5 rotate-180" /> Board
           </Link>
+          <span className="ml-auto" />
+          {!finished && <WatchButton issueId={issue.id} watching={watched} size="sm" />}
           {issue.url && (
-            <a href={issue.url} target="_blank" rel="noreferrer" className="btn btn-sm ml-auto">
+            <a href={issue.url} target="_blank" rel="noreferrer" className="btn btn-sm">
               <Icon name="github" className="size-3.5" /> View on GitHub
             </a>
           )}
@@ -81,14 +92,7 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
             now={health.now}
             opener={
               <div className="pb-3">
-                <Comment
-                  who="maintainer"
-                  bot={false}
-                  author
-                  at={opener}
-                  now={health.now}
-                  body={issue.body || "_No description provided._"}
-                />
+                <Comment who="maintainer" bot={false} author at={opener} now={health.now} body={issue.body || "No description provided."} />
               </div>
             }
           />
@@ -106,6 +110,27 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
 
         {/* --- Sidebar ------------------------------------------------------------------------- */}
         <aside className="divide-y divide-line-muted text-sm">
+          {issue.status === "bidding" && (
+            <Section title={myBid ? "Your offer" : "Claim this issue"}>
+              {myOffer ? (
+                <p className="flex items-start gap-2 text-sm">
+                  <Icon name="check-circle" className="mt-0.5 text-success" />
+                  <span>
+                    You offered <strong>{promise(myOffer.promised_hours)}</strong>. It stays sealed until the round closes
+                    {issue.bidding_closes_at ? ` ${until(issue.bidding_closes_at, health.now)}` : ""}.
+                  </span>
+                </p>
+              ) : (
+                <BidPanel issueId={issue.id} maxHours={rules.max_claim_days * 24} />
+              )}
+            </Section>
+          )}
+          {iHold && !finished && issue.status !== "in_review" && (
+            <Section title="Your update">
+              <CheckinReply issueId={issue.id} waiting={!!a?.waiting_since} />
+            </Section>
+          )}
+
           <Section title="Holder">
             {a ? (
               <div>
