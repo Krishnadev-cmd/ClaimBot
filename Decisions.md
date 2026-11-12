@@ -180,27 +180,23 @@ Every consequence (status change, extension, release, trust) is ordinary TypeScr
 model's job is the part code is bad at: reading "honestly the settings refactor ate my
 week, could I get till Friday?" correctly.
 
-### 14. Azure OpenAI gpt-4o, signed in with your Azure login, called with plain fetch
+### 14. OpenAI GPT-OSS on Groq, called with plain fetch
 
-**Decision.** `src/server/ai/azure.ts` posts to
-`{endpoint}/openai/deployments/{deployment}/chat/completions` with a bearer token. The token
-comes from the app's managed identity when deployed to Azure (`IDENTITY_ENDPOINT`), or else
-from `az account get-access-token` after `az login`. It is kept until five minutes before it
-expires. The deployment name is the model. No API key exists anywhere.
+**Decision.** `src/server/ai/groq.ts` posts to Groq's OpenAI-compatible chat completions
+endpoint using the server-side `GROQ_API_KEY`. `GROQ_MODEL` defaults to
+`openai/gpt-oss-120b`. Requests have a 30-second timeout and return only the final
+answer, with a low reasoning effort and a token budget that includes reasoning.
 
-**Why.** It is the organisation's resource, and a login means no secret to leak or rotate.
-The Python version used the Azure SDKs; in Node those are `@azure/identity` and `openai`,
-dozens of packages that install very slowly through the proxy. The two token sources we
-need fit in 40 readable lines.
+**Why.** Groq offers GPT-OSS on its free plan with rate limits. Plain fetch keeps
+this integration small and adds no SDK dependency or Azure login requirement.
 
-**Cost.** The account needs the *Cognitive Services OpenAI User* role. Only these two login
-methods are supported (not service principals with secrets, or VS Code sign-in). Adding one
-is a new function in `azure.ts`.
+**Cost.** A Groq account and API key are required. Free-plan limits apply; paid-plan
+usage is billed by Groq. Failed requests, including rate limits, use the keyword fallback.
 
 ### 15. The bot never depends on the AI being up
 
 **Decision.** Keyword rules (`src/server/ai/fallback.ts`) take over when `LLM_ENABLED=false`, when no
-login is found, when a call fails, or when the model returns invalid JSON twice. The
+API key is set, when a call fails, or when the model returns invalid JSON twice. The
 model's JSON is checked field by field (`parseDecision()` in `agent.ts`), with one retry that tells it what
 was wrong.
 
@@ -274,7 +270,7 @@ ordinary code (`a.waitingSince = null`) without an ORM, which would mean more pa
 more concepts to learn.
 
 **Cost.** Only correct with a single process. With several instances you would switch to
-`SELECT … FOR UPDATE`. A slow Azure call (up to 30s) holds the queue.
+`SELECT … FOR UPDATE`. A slow Groq call (up to 30s) holds the queue.
 
 ### 21. Every bot message goes through `say()`
 
@@ -287,6 +283,8 @@ so the tone can change without touching a rule.
 ## Database
 
 ### 22. MySQL in production, SQLite locally and in tests
+
+> **Superseded by 38:** production now runs on Supabase (PostgreSQL). MySQL still works outside production.
 
 **Decision.** `DATABASE_URL=mysql://…` uses MySQL 8 through `mysql2`. When it is empty, the
 app uses a local SQLite file (`claimbot.db`) through `node:sqlite`, which is built into
@@ -303,6 +301,8 @@ Choices that keep one set of SQL working on both:
   release's dependencies.
 
 ### 23. `CREATE TABLE IF NOT EXISTS` instead of migrations, for now
+
+> **Superseded:** numbered migrations now exist (`MIGRATIONS` in `src/server/schema.ts`, `npm run migrate`); each database records the steps it has run.
 
 **Why.** The schema is still moving. `src/server/schema.ts` creates missing tables on first
 use. It never alters an existing table, so add a small migrations step before real data
@@ -347,6 +347,8 @@ log page shows them.
 ## Frontend
 
 ### 28. Next.js 16.3.6, pinned
+
+> **Superseded:** upgraded to Next.js 16.4.5, which fixes critical security advisories in 16.3.x. It installed cleanly through the proxy.
 
 **Why.** Installing 16.4.2 through the corporate proxy produced a package with 85 missing
 `.js` files. 16.3.6 was already in the npm cache and known to work on this machine.
@@ -400,6 +402,8 @@ packages through the proxy has broken `node_modules` before.
 
 ### 33. Warm palette by redefining the grey scale
 
+> **Superseded by 37:** the app now uses GitHub's Primer colours.
+
 **Decision.** The palette `#F9F8F6 · #EFE9E3 · #D9CFC7 · #C9B59C` replaces Tailwind's
 `zinc` scale in `globals.css`. The darker steps continue the same warm hue, and the accent
 is a bronze derived from `#C9B59C`. Status colours (green done, orange stalled and so on)
@@ -412,6 +416,8 @@ the 4.5:1 minimum. The faintest grey (timestamps) is about 3.1:1, so it is only 
 secondary details.
 
 ### 34. Geist, served from the repository
+
+> **Superseded:** Geist now loads from Google Fonts in the browser (see `src/app/layout.tsx`), with the system font as the fallback; the font files are no longer in the repository.
 
 **Why.** A distinct typeface instead of the system default, and no request to Google
 Fonts at build time, which matters behind the proxy. Both are variable fonts under the SIL
@@ -428,7 +434,7 @@ fictional people.
 
 ---
 
-### 30. One switch, APP_ENV; production signs in with GitHub OAuth
+### 36. One switch, APP_ENV; production signs in with GitHub OAuth
 
 **Decision.** `APP_ENV=development` gives a fake GitHub, the simulator and test users to sign
 in as (`maintainer` is the admin). `APP_ENV=production` gives real GitHub and "Sign in with
@@ -446,7 +452,7 @@ keys derive from one `SESSION_SECRET`.
 comments: connect with a dedicated bot account. Changing `SESSION_SECRET` signs everyone out
 and needs a new Connect. Admins are a list in `.env`, not repository permissions.
 
-### 31. GitHub's design language, not a theme of our own
+### 37. GitHub's design language, not a theme of our own
 
 **Decision.** Primer's colours (Tailwind's `zinc` and `accent` scales redefined, so every
 page moved at once), the system font like github.com, the repository-style underline tabs,
@@ -458,6 +464,36 @@ the trust ring draws once, and all of it respects reduced motion.
 **Why.** ClaimBot's users live on GitHub all day. An interface that already reads like
 GitHub needs no learning, and a ClaimBot status label means the same thing on the issue and
 on the board.
+
+---
+
+### 38. Production runs on Supabase, and Supabase's public API is locked out
+
+**Decision.** `APP_ENV=production` requires a PostgreSQL connection string, from Supabase;
+development keeps SQLite. ClaimBot connects to Postgres directly through `pg` and never uses
+a Supabase API key. The one schema is written once and translated per database (`ddlFor`:
+identity columns, `DOUBLE PRECISION`, `SMALLINT`). On every start, after the migrations,
+`lockDownPostgres` turns on row level security for each ClaimBot table and revokes all
+privileges from Supabase's `anon` and `authenticated` roles, sequences included.
+
+**Why.** Supabase publishes every table in `public` through its REST API to anyone holding
+the project's anon key, which is designed to be public. Without the lock-down, trust scores,
+notifications and the encrypted GitHub token row would be readable from any browser. RLS
+with no policies plus revoked grants is belt and braces: either alone closes the API. The
+tables' owner (ClaimBot's own connection) is not bound by RLS, so nothing else changes.
+
+**Also.** TLS is always on for a remote database and verified when `DATABASE_CA_CERT` holds
+Supabase's CA; `sslmode` is removed from the URL so it cannot silently weaken that. Every
+statement has a 15 second timeout and idle transactions are cut at 30 seconds. In PostgreSQL
+an error aborts the whole transaction, so code inside a rule never "tries an insert and
+catches the duplicate": notifications use `ON CONFLICT DO NOTHING` instead.
+
+**Verified.** `npm run test:postgres` runs the whole test suite against PostgreSQL 18
+(PGlite, in memory) through the same `pg` driver, including a test that recreates
+Supabase's roles and proves `anon` is refused.
+
+**Cost.** A third SQL dialect to keep working; the Postgres test run guards it. Supabase's
+own features (auth, storage, realtime) are deliberately unused.
 
 ---
 
