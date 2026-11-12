@@ -21,7 +21,7 @@ export default function PrivacyPage() {
       <h2>Where it goes</h2>
       <p>
         Everything stays in the database this copy of ClaimBot is configured to use. When the AI agent is turned on, the text of a
-        holder&apos;s reply is sent to the operator&apos;s Azure OpenAI deployment to be understood. Nothing is sold or shared for
+        holder&apos;s reply is sent to Groq, the operator&apos;s AI provider, to be understood. Nothing is sold or shared for
         advertising.
       </p>
       <h2>Cookies</h2>
