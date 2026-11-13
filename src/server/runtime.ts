@@ -88,12 +88,22 @@ export function database(): Promise<Database> {
       caCert: s.settings.databaseCaCert || undefined,
       poolMax: s.settings.databasePoolMax,
     });
-    const applied = await migrate(db);
-    if (applied.length) console.log(`ClaimBot database: applied schema step(s) ${applied.join(", ")}`);
-    await lockDownPostgres(db); // Supabase: RLS on, no access for the public API roles
-    console.log(`ClaimBot database: ${db.dialect}${db.dialect === "sqlite" ? " (development; production uses Supabase)" : ""}`);
-    return db;
-  })();
+    try {
+      const applied = await migrate(db);
+      if (applied.length) console.log(`ClaimBot database: applied schema step(s) ${applied.join(", ")}`);
+      await lockDownPostgres(db); // Supabase: RLS on, no access for the public API roles
+      console.log(`ClaimBot database: ${db.dialect}${db.dialect === "sqlite" ? " (development; production uses Supabase)" : ""}`);
+      return db;
+    } catch (error) {
+      await db.close().catch(() => undefined);
+      throw error;
+    }
+  })().catch((error) => {
+    // A cold-start timeout must not poison every later request on this instance.
+    // Concurrent callers share this attempt; the next request can open a fresh pool.
+    s.database = null;
+    throw error;
+  });
   return s.database;
 }
 

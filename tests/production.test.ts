@@ -60,6 +60,27 @@ test("a complete production configuration passes", () => {
   assert.deepEqual(productionProblems({ ...loadSettings(), ...GOOD }), []);
 });
 
+test("Vercel defaults to one connection per instance and accepts the transaction pooler", () => {
+  const priorVercel = process.env.VERCEL;
+  const priorPoolMax = process.env.DATABASE_POOL_MAX;
+  try {
+    process.env.VERCEL = "1";
+    delete process.env.DATABASE_POOL_MAX;
+    assert.equal(loadSettings().databasePoolMax, 1);
+    assert.deepEqual(productionProblems({ ...loadSettings(), ...GOOD, databaseUrl: GOOD.databaseUrl.replace(":5432/", ":6543/") }), []);
+    process.env.DATABASE_POOL_MAX = "3";
+    assert.equal(loadSettings().databasePoolMax, 3);
+    delete process.env.VERCEL;
+    delete process.env.DATABASE_POOL_MAX;
+    assert.equal(loadSettings().databasePoolMax, 5);
+  } finally {
+    if (priorVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = priorVercel;
+    if (priorPoolMax === undefined) delete process.env.DATABASE_POOL_MAX;
+    else process.env.DATABASE_POOL_MAX = priorPoolMax;
+  }
+});
+
 test("production refuses http, the development secret and simulate mode", () => {
   const settingsOf = (patch: object) =>
     productionProblems({ ...loadSettings(), ...GOOD, ...patch })

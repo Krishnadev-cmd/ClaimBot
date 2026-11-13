@@ -90,7 +90,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {!health && (
         <div className="tone-red flex items-center justify-center gap-2 border-b border-(--t-bd) bg-(--t-bg) px-6 py-3 text-sm">
           <Icon name="alert" className="text-danger" />
-          Cannot reach the database. Check <code className="font-mono">DATABASE_URL</code> in <code className="font-mono">.env</code>.
+          Cannot reach the database. Please try again shortly.
         </div>
       )}
 

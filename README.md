@@ -151,6 +151,25 @@ works and wins over the connection if you prefer setting up webhooks by hand.
 
 Set `CLAIMERS=collaborators` to let only people with access to the repository bid.
 
+### Database connections on Vercel
+
+Use Supabase's **Transaction pooler** URL (port **6543**) in Vercel's **Production**
+environment variables and set `DATABASE_POOL_MAX=1`. Copy the URL from your project's
+Connect dialog and URL-encode special characters in the password. Keep the CA certificate
+configured; if using a file path, the file must exist in the deployment, or provide the
+PEM as the environment variable. Redeploy after changing environment variables.
+
+On Vercel, the Postgres pool releases idle connections before Fluid Compute suspends the
+instance. Failed database initialization closes its pool and allows the next request to
+try again. This does not retry application writes or resolve a paused/unreachable database.
+For connection timeouts, also check Supabase project status, connection usage and network
+restrictions. `/api/health` returns 200 when connected and 503 when unavailable.
+
+The agent's background timer and the in-process write queue still require a single
+long-running server for reliable production operation. Vercel can suspend timers and
+run multiple instances; these pool safeguards do not provide background scheduling or
+cross-instance write serialization.
+
 ### What production mode protects
 
 - **Sign-in required**: the dashboard and the read APIs (`/api/issues`, `/api/contributors`,

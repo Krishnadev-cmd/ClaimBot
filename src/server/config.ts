@@ -128,7 +128,7 @@ export function loadSettings(): Settings {
 
     databaseUrl: text("DATABASE_URL", ""),
     databaseCaCert: caCert(text("DATABASE_CA_CERT", "")),
-    databasePoolMax: num("DATABASE_POOL_MAX", 5),
+    databasePoolMax: num("DATABASE_POOL_MAX", process.env.VERCEL === "1" ? 1 : 5),
 
     githubToken: text("GITHUB_TOKEN", ""),
     githubWebhookSecret: text("GITHUB_WEBHOOK_SECRET", ""),
@@ -209,7 +209,7 @@ export function productionProblems(s: Settings): ConfigProblem[] {
       false,
     );
     need(
-      !/:6543(\/|$)/.test(s.databaseUrl),
+      process.env.VERCEL === "1" || !/:6543(\/|$)/.test(s.databaseUrl),
       "DATABASE_URL",
       "uses the transaction pooler (port 6543). It works, but the session pooler (5432) suits a long running server better",
       false,

@@ -85,6 +85,8 @@ export function postgresConnection(
 
 async function openPostgres(url: string, options: OpenOptions): Promise<Database> {
   const { default: pg } = await import("pg");
+  const onVercel = process.env.VERCEL === "1";
+  const attachPool = onVercel ? (await import("@vercel/functions")).attachDatabasePool : undefined;
   pg.types.setTypeParser(20, (v: string) => Number(v)); // int8 / BIGINT
   pg.types.setTypeParser(1700, (v: string) => Number(v)); // numeric
 
@@ -94,7 +96,7 @@ async function openPostgres(url: string, options: OpenOptions): Promise<Database
     connectionString,
     ssl,
     max: options.poolMax ?? 5,
-    idleTimeoutMillis: 30_000,
+    idleTimeoutMillis: onVercel ? 5_000 : 30_000,
     connectionTimeoutMillis: 10_000,
     keepAlive: true,
     application_name: "claimbot",
@@ -102,6 +104,9 @@ async function openPostgres(url: string, options: OpenOptions): Promise<Database
     idle_in_transaction_session_timeout: 30_000,
   });
   pool.on("error", (error) => console.error("postgres pool error:", error.message)); // a dropped idle connection must not crash the server
+  // Fluid Compute may suspend the instance before idle timers run. Release idle
+  // clients before suspension, rather than retaining stale sockets and pool slots.
+  attachPool?.(pool);
 
   // node-postgres numbers its placeholders ($1, $2 ...); our SQL uses "?". Placeholders
   // inside quoted strings are left alone.
