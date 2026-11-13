@@ -205,7 +205,7 @@ export async function getHealth(): Promise<T.Health> {
     status: "ok",
     mode: s.appMode,
     ai_enabled: s.llmEnabled,
-    ai_model: s.llmEnabled ? s.azureOpenaiDeployment : null,
+    ai_model: s.llmEnabled ? s.groqModel : null,
     database: db.dialect,
     now: isoNow(),
   };

@@ -20,7 +20,8 @@ import { connection } from "./auth.ts";
 import { loadSettings, productionProblems, type Settings } from "./config.ts";
 import { openDatabase, type Database, type Sql } from "./db.ts";
 import { FakeGitHub, LiveGitHub, type GitHubClient } from "./github/client.ts";
-import { acquireLease, migrate } from "./schema.ts";
+import { loadAway, saveNotices } from "./notices.ts";
+import { acquireLease, lockDownPostgres, migrate } from "./schema.ts";
 import { Bot } from "./services/bot.ts";
 import * as checkins from "./services/checkins.ts";
 import { SIM_OUTSIDER } from "./sim-cast.ts";
@@ -83,10 +84,14 @@ export function resetClock(): void {
 export function database(): Promise<Database> {
   const s = state();
   s.database ??= (async () => {
-    const db = await openDatabase(s.settings.databaseUrl);
+    const db = await openDatabase(s.settings.databaseUrl, {
+      caCert: s.settings.databaseCaCert || undefined,
+      poolMax: s.settings.databasePoolMax,
+    });
     const applied = await migrate(db);
     if (applied.length) console.log(`ClaimBot database: applied schema step(s) ${applied.join(", ")}`);
-    console.log(`ClaimBot database: ${db.dialect}${db.dialect === "sqlite" ? " (set DATABASE_URL for MySQL)" : ""}`);
+    await lockDownPostgres(db); // Supabase: RLS on, no access for the public API roles
+    console.log(`ClaimBot database: ${db.dialect}${db.dialect === "sqlite" ? " (development; production uses Supabase)" : ""}`);
     return db;
   })();
   return s.database;
@@ -112,9 +117,8 @@ export function fakeGitHub(): { calls: GitHubCall[]; outsiders: Set<string> } {
 export function agent(): CheckInAgent {
   const s = settings();
   return new CheckInAgent(s.llmEnabled, {
-    endpoint: s.azureOpenaiEndpoint,
-    deployment: s.azureOpenaiDeployment,
-    apiVersion: s.azureOpenaiApiVersion,
+    apiKey: s.groqApiKey,
+    model: s.groqModel,
   });
 }
 
@@ -135,8 +139,10 @@ export function run<T>(fn: (bot: Bot) => Promise<T>): Promise<T> {
       // Comments posted with a connected admin's token appear under that admin's login, so
       // that is the login whose comments ClaimBot must not read back as commands.
       const bot = new Bot(store, gh.client, agent(), { ...s.settings, botLogin: gh.actsAs }, now);
+      bot.away = await loadAway(sql, now());
       const value = await fn(bot);
       await store.flush(); // save every change before the transaction commits
+      await saveNotices(sql, bot.notices, now()); // after the flush, so new issues have ids
       return value;
     });
   });
@@ -178,7 +184,7 @@ export function startScheduler(): void {
   s.schedulerStarted = true;
   const every = s.settings.tickSeconds * 1000;
   console.log(
-    `ClaimBot agent: env=${s.settings.appEnv}, mode=${s.settings.appMode}, ai=${s.settings.llmEnabled ? s.settings.azureOpenaiDeployment : "keyword rules"}, tick every ${s.settings.tickSeconds}s`,
+    `ClaimBot agent: env=${s.settings.appEnv}, mode=${s.settings.appMode}, ai=${s.settings.llmEnabled ? s.settings.groqModel : "keyword rules"}, tick every ${s.settings.tickSeconds}s`,
   );
   // A silent holder sends no webhooks. Without this timer, silence would never be noticed,
   // which is the exact problem ClaimBot solves.

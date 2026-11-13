@@ -7,6 +7,7 @@
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { AuthError, SESSION_COOKIE, readSession, type Session } from "./auth.ts";
+import { ActionError } from "./me.ts";
 import { clientIp, hit, type Limit } from "./ratelimit.ts";
 import { RepoError } from "./repos.ts";
 import { settings } from "./runtime.ts";
@@ -25,7 +26,7 @@ export async function handle(work: () => Promise<Response>): Promise<Response> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof SimError || error instanceof AuthError || error instanceof RepoError) {
+    if (error instanceof SimError || error instanceof AuthError || error instanceof RepoError || error instanceof ActionError) {
       return fail(error.status, error.message);
     }
     const ref = randomBytes(4).toString("hex");
@@ -61,6 +62,13 @@ export function adminOnly(request: Request, work: (who: string) => Promise<Respo
   // Development runs on a fake GitHub with test users, so its admin routes stay open (scripts, tests).
   if (s.appEnv === "development") return handle(() => work(session?.login ?? "development"));
   return Promise.resolve(fail(403, "admins only"));
+}
+
+/** Routes about the person themselves (/api/me/...): a session is required in every mode. */
+export function signedIn(request: Request, work: (login: string) => Promise<Response>): Promise<Response> {
+  const session = sessionOf(request);
+  if (!session) return Promise.resolve(fail(401, "sign in first"));
+  return handle(() => work(session.login));
 }
 
 /** Read routes (/api/issues, /api/contributors, /api/rules): in production only for people
