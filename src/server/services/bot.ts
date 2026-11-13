@@ -19,6 +19,14 @@ import type { Store } from "../store.ts";
 
 export const HOUR = 3_600_000; // milliseconds
 
+/** Something a person should hear about (the bell in the header). Collected while a rule
+ *  runs and saved after the store, so an issue created in the same step already has an id.
+ *  `key` makes it once only: the same key is never stored twice. */
+export type Notice = { login: string; kind: string; issue: Issue | null; title: string; body: string; key: string | null };
+
+/** "I am away from .. until ..": no new wins, no check-ins, no penalty for silence. */
+export type AwayPeriod = { login: string; from: number; until: number };
+
 /** GitHub logins are case-insensitive. */
 export function same(a: string | null | undefined, b: string | null | undefined): boolean {
   return (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
@@ -33,6 +41,8 @@ export class Bot {
   github: GitHubClient;
   agent: CheckInAgent;
   settings: Settings;
+  notices: Notice[] = [];
+  away: AwayPeriod[] = [];
   private clock: () => number;
 
   constructor(store: Store, github: GitHubClient, agent: CheckInAgent, settings: Settings, clock: () => number) {
@@ -64,6 +74,17 @@ export class Bot {
       maxActiveIssues: s.maxActiveIssues,
       maxClaimHours: s.maxClaimDays * 24,
     };
+  }
+
+  // --- people -------------------------------------------------------------------------
+  /** Tell someone something, once per `key` (null = every time). */
+  notify(login: string, kind: string, issue: Issue | null, title: string, body = "", key: string | null = null): void {
+    this.notices.push({ login, kind, issue, title, body, key });
+  }
+
+  /** Is this person on an announced break at `at` (default: now)? */
+  isAway(login: string, at = this.now()): boolean {
+    return this.away.some((p) => same(p.login, login) && p.from <= at && at < p.until);
   }
 
   // --- lookups ----------------------------------------------------------------------

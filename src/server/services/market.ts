@@ -25,6 +25,14 @@ export async function openBidding(bot: Bot, issue: Issue): Promise<void> {
   await bot.setStatus(issue, IssueStatus.BIDDING);
   issue.biddingClosesAt = bot.now() + bot.hours(s.biddingWindowHours);
   await bot.say(issue, msg.biddingOpen(s.biddingWindowHours, issue.biddingClosesAt, issue.round, s.claimers === "collaborators"));
+
+  // People watching this issue hear that it is open (again).
+  if (issue.id) {
+    const watchers = await bot.store.sql.all<{ login: string }>("SELECT login FROM watches WHERE issue_id = ?", [issue.id]);
+    for (const w of watchers) {
+      bot.notify(w.login, "open", issue, `#${issue.number} is open for bids`, issue.title, `open:${issue.id}:${issue.round}`);
+    }
+  }
 }
 
 export async function placeBid(bot: Bot, issue: Issue, login: string, hours: number, pitch: string): Promise<void> {
@@ -82,6 +90,7 @@ export async function closeBidding(bot: Bot, issue: Issue): Promise<void> {
       activeIssues: await bot.store.activeCount(b.login),
       placedAt: b.placedAt,
       failedBefore: failed.has(b.login.toLowerCase()),
+      away: bot.isAway(b.login),
     });
   }
   const ranked = rank(offers, bot.rules);
@@ -111,6 +120,27 @@ export async function closeBidding(bot: Bot, issue: Issue): Promise<void> {
   bid.won = true;
   const a = await assign(bot, issue, bid.login, bid.promisedHours);
   await bot.say(issue, msg.awarded(winner, ranked, bid.promisedHours, a.dueAt, bot.settings.checkinEveryHours));
+
+  const round = `${issue.id}:${issue.round}`;
+  bot.notify(
+    winner.login,
+    "won",
+    issue,
+    `You won #${issue.number}`,
+    `Score ${winner.total.toFixed(2)}. Your deadline is ${msg.when(a.dueAt)}.`,
+    `won:${round}`,
+  );
+  for (const s of ranked.filter((r) => r.login !== winner.login)) {
+    const why = s.eligible ? `your score ${s.total.toFixed(2)}, the winner ${winner.total.toFixed(2)}` : `not eligible: ${s.note}`;
+    bot.notify(
+      s.login,
+      "lost",
+      issue,
+      `#${issue.number} went to @${winner.login}`,
+      why.charAt(0).toUpperCase() + why.slice(1),
+      `lost:${round}:${s.login}`,
+    );
+  }
 }
 
 /** Someone was assigned on GitHub before ClaimBot was asked to help.
@@ -165,6 +195,10 @@ export async function endAssignment(bot: Bot, issue: Issue, a: Assignment, outco
     const counter = { on_time: "onTime", late: "late", withdrew: "withdrew", abandoned: "abandoned" } as const;
     c[counter[outcome]] += 1; // e.g. c.onTime += 1
     bot.store.addTrustEvent({ login: c.login, outcome, before, after: c.trust, at: bot.now() }, issue);
+    if (outcome === Outcome.ON_TIME || outcome === Outcome.LATE) {
+      const title = outcome === Outcome.ON_TIME ? `#${issue.number} merged on time` : `#${issue.number} merged late`;
+      bot.notify(a.login, "finished", issue, title, `Trust ${before.toFixed(2)} → ${c.trust.toFixed(2)}`, `finished:${a.id}`);
+    }
   }
   bot.note(issue, `@${a.login} ${outcome.replaceAll("_", " ")}: trust ${before.toFixed(2)} -> ${c.trust.toFixed(2)}`);
   return c.trust;
@@ -173,7 +207,17 @@ export async function endAssignment(bot: Bot, issue: Issue, a: Assignment, outco
 /** Unassign the holder and put the issue back on the board, or escalate to a maintainer
  *  if too many people have failed it. */
 export async function release(bot: Bot, issue: Issue, a: Assignment, outcome: Outcome): Promise<void> {
-  await endAssignment(bot, issue, a, outcome);
+  const before = (await bot.contributor(a.login)).trust;
+  const after = await endAssignment(bot, issue, a, outcome);
+  const why = outcome === Outcome.ABANDONED ? "No reply to the check in" : "You handed it back";
+  bot.notify(
+    a.login,
+    "released",
+    issue,
+    `You were released from #${issue.number}`,
+    `${why}. Trust ${before.toFixed(2)} → ${after.toFixed(2)}.`,
+    `released:${a.id}`,
+  );
   await bot.github.unassign(issue.repo, issue.number, a.login);
 
   const failures = failedAssignments(issue).length;

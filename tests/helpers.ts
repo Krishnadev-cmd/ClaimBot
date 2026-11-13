@@ -3,10 +3,13 @@
 // Environment variables are set BEFORE the server code is imported, so the tests never
 // depend on your .env. Each test file runs in its own Node process (node --test), so every
 // file gets a fresh in-memory database.
+//
+// `npm run test:postgres` sets TEST_DATABASE_URL and runs the same tests against real
+// PostgreSQL (scripts/test-postgres.mjs), through the same driver production uses.
 
-process.env.DATABASE_URL = "sqlite::memory:";
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || "sqlite::memory:";
 process.env.APP_MODE = "simulate";
-process.env.LLM_ENABLED = "false"; // never call Azure from the tests
+process.env.LLM_ENABLED = "false"; // never call Groq from the tests
 process.env.CLAIMERS = "anyone";
 process.env.TICK_SECONDS = "3600";
 

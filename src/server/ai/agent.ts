@@ -12,7 +12,7 @@
 // something invalid twice, the keyword rules in fallback.ts decide instead.
 
 import { VERDICTS, type Verdict } from "../core/enums.ts";
-import { chat, type AzureConfig } from "./azure.ts";
+import { chat, type GroqConfig } from "./groq.ts";
 import * as fallback from "./fallback.ts";
 import { SYSTEM_PROMPT, checkinPrompt, judgePrompt, type Situation } from "./prompts.ts";
 
@@ -26,12 +26,12 @@ export type Decision = {
 export class CheckInAgent {
   readonly enabled: boolean;
   readonly model: string;
-  private config: AzureConfig;
+  private config: GroqConfig;
 
-  constructor(enabled: boolean, config: AzureConfig) {
+  constructor(enabled: boolean, config: GroqConfig) {
     this.enabled = enabled;
     this.config = config;
-    this.model = config.deployment;
+    this.model = config.model;
   }
 
   async ask(s: Situation): Promise<string> {

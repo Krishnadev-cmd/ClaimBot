@@ -1,4 +1,4 @@
-// Keyword rules, used when LLM_ENABLED=false or when Azure OpenAI cannot be reached.
+// Keyword rules, used when LLM_ENABLED=false or when Groq cannot be reached.
 //
 // Deliberately basic. It exists so the bot always works, and so you can see exactly what
 // the language model adds on top.

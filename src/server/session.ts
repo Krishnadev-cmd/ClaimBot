@@ -4,7 +4,7 @@
 //   requireSession()  pages that need sign-in: redirects to /login otherwise
 //   requireAdmin()    the admin page: members get a 404, so it does not advertise itself
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { NextResponse } from "next/server";
 import { SESSION_COOKIE, SESSION_DAYS, readSession, signSession, type Session } from "./auth.ts";
@@ -46,3 +46,15 @@ export function clearSessionCookie(res: NextResponse): NextResponse {
 }
 
 export { secure as secureCookies };
+
+/** This site's address as the visitor reached it, for links people copy (README badge,
+ *  calendar feed). Production uses APP_URL, the address GitHub and everyone else are given;
+ *  development uses the request's own host, whatever port it runs on. */
+export async function siteOrigin(): Promise<string> {
+  const s = settings();
+  if (s.appEnv === "production") return s.appUrl;
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
+  return `${proto}://${host}`;
+}

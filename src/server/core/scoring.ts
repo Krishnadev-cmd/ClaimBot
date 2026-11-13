@@ -40,6 +40,7 @@ export type Offer = {
   activeIssues: number;
   placedAt: number; // epoch milliseconds
   failedBefore: boolean; // already failed THIS issue in an earlier round
+  away?: boolean; // announced a break that covers now
 };
 
 export type Scored = {
@@ -79,6 +80,9 @@ export function score(offer: Offer, rules: Rules): Scored {
   if (offer.failedBefore) {
     eligible = false;
     note = "already failed this issue";
+  } else if (offer.away) {
+    eligible = false;
+    note = "away";
   } else if (offer.activeIssues >= rules.maxActiveIssues) {
     eligible = false;
     note = `already holds ${offer.activeIssues} issues`;

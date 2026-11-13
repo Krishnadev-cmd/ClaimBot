@@ -14,7 +14,7 @@ beforeEach(freshWorld);
 test("health and rules", async () => {
   const health = await q.getHealth();
   assert.equal(health.mode, "simulate");
-  assert.equal(health.database, "sqlite");
+  assert.equal(health.database, process.env.TEST_DATABASE_URL ? "postgres" : "sqlite");
   assert.equal(q.getRules().trigger_label, "help wanted");
 });
 

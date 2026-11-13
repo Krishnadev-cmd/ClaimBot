@@ -42,6 +42,13 @@ export async function tick(bot: Bot): Promise<void> {
 export async function watch(bot: Bot, issue: Issue, a: Assignment, now: number): Promise<void> {
   const grace = bot.hours(bot.settings.replyGraceHours);
 
+  // Away mode: announced silence costs nothing. No check-ins, and an open question's
+  // clock is held at zero, so they come back to the full grace period, not a release.
+  if (bot.isAway(a.login, now)) {
+    if (a.waitingSince !== null) a.waitingSince = now;
+    return;
+  }
+
   if (a.waitingSince !== null) {
     const waited = now - a.waitingSince;
     if (waited >= 2 * grace) {
@@ -49,6 +56,14 @@ export async function watch(bot: Bot, issue: Issue, a: Assignment, now: number):
     } else if (waited >= grace && issue.status !== IssueStatus.STALLED) {
       await bot.setStatus(issue, IssueStatus.STALLED);
       await bot.say(issue, msg.noReplyWarning(a.login, bot.settings.replyGraceHours));
+      bot.notify(
+        a.login,
+        "stalled",
+        issue,
+        `#${issue.number} is stalled`,
+        `Reply within ${bot.settings.replyGraceHours} hours or you will be released.`,
+        `stalled:${a.id}:${a.waitingSince}`,
+      );
     }
     return;
   }
@@ -56,7 +71,27 @@ export async function watch(bot: Bot, issue: Issue, a: Assignment, now: number):
   if (now >= a.dueAt) {
     a.waitingSince = now;
     await bot.say(issue, msg.deadlinePassed(a.login, bot.settings.replyGraceHours));
-  } else if (a.nextCheckinAt !== null && now >= a.nextCheckinAt) {
+    bot.notify(
+      a.login,
+      "deadline",
+      issue,
+      `The deadline for #${issue.number} has passed`,
+      "Ask for more time or hand it back.",
+      `deadline:${a.id}:${a.dueAt}`,
+    );
+    return;
+  }
+  if (a.dueAt - now <= bot.hours(12)) {
+    bot.notify(
+      a.login,
+      "due_soon",
+      issue,
+      `#${issue.number} is due in under 12 hours`,
+      `Deadline ${msg.when(a.dueAt)}.`,
+      `due:${a.id}:${a.dueAt}`,
+    );
+  }
+  if (a.nextCheckinAt !== null && now >= a.nextCheckinAt) {
     await checkIn(bot, issue, a);
   }
 }
@@ -67,6 +102,14 @@ export async function checkIn(bot: Bot, issue: Issue, a: Assignment): Promise<vo
   a.checkins += 1;
   a.nextCheckinAt = bot.now() + bot.hours(bot.settings.checkinEveryHours);
   await bot.say(issue, question, "check-in");
+  bot.notify(
+    a.login,
+    "checkin",
+    issue,
+    `The agent asked how #${issue.number} is going`,
+    "One click on Your work answers it.",
+    `checkin:${a.id}:${a.checkins}`,
+  );
 }
 
 /** What the agent may know: the issue, the promise and this holder's conversation. */
@@ -125,6 +168,14 @@ export async function handleReply(bot: Bot, issue: Issue, a: Assignment, text: s
         a.dueAt = Math.max(a.dueAt, now) + extra * HOUR;
         await bot.setStatus(issue, IssueStatus.IN_PROGRESS);
         await bot.say(issue, `${decision.reply}\n\n${msg.extensionGranted(a.login, extra, a.dueAt)}`);
+        bot.notify(
+          a.login,
+          "extension",
+          issue,
+          `Extension granted on #${issue.number}`,
+          `New deadline ${msg.when(a.dueAt)}.`,
+          `ext:${a.id}:${a.extensions}`,
+        );
       } else {
         await bot.say(issue, msg.extensionRefused(a.login));
         await market.release(bot, issue, a, Outcome.WITHDREW);
