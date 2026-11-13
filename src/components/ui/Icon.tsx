@@ -4,8 +4,10 @@
 
 import { ArrowCounterClockwise } from "@phosphor-icons/react/dist/ssr/ArrowCounterClockwise";
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr/ArrowRight";
+import { Bell } from "@phosphor-icons/react/dist/ssr/Bell";
 import { BookBookmark } from "@phosphor-icons/react/dist/ssr/BookBookmark";
 import { BookOpenText } from "@phosphor-icons/react/dist/ssr/BookOpenText";
+import { CalendarDots } from "@phosphor-icons/react/dist/ssr/CalendarDots";
 import { CaretDown } from "@phosphor-icons/react/dist/ssr/CaretDown";
 import { CaretRight } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import { ChartLine } from "@phosphor-icons/react/dist/ssr/ChartLine";
@@ -98,6 +100,8 @@ const ICONS = {
   history: ClockCounterClockwise,
   trophy: Trophy,
   github: GithubLogo,
+  bell: Bell,
+  calendar: CalendarDots,
 } satisfies Record<string, PhosphorIcon>;
 
 export type IconName = keyof typeof ICONS;

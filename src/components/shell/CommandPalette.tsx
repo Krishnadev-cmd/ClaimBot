@@ -54,6 +54,7 @@ export function CommandPalette({ issues, admin, development }: { issues: Palette
     const pages: Item[] = [
       { id: "p-board", group: "Pages", label: "Board", icon: "board", run: go("/board") },
       { id: "p-me", group: "Pages", label: "Your work", icon: "person", run: go("/me") },
+      { id: "p-calendar", group: "Pages", label: "Calendar", icon: "calendar", run: go("/calendar") },
       { id: "p-people", group: "Pages", label: "Contributors", icon: "people", run: go("/contributors") },
       { id: "p-rules", group: "Pages", label: "Rules", icon: "book", run: go("/rules") },
       ...(admin ? [{ id: "p-admin", group: "Pages", label: "Admin", icon: "shield" as const, run: go("/admin") }] : []),

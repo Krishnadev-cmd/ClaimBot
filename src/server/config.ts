@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 // All settings in one place.
 //
 // Every rule of the board is a setting, so a maintainer can tune it in `.env` without
@@ -11,7 +13,9 @@ export type Settings = {
   //                production  = real GitHub, sign in with GitHub (OAuth).
   appEnv: AppEnv;
   appMode: "simulate" | "live"; // follows appEnv unless APP_MODE is set explicitly
-  databaseUrl: string; // mysql://... in production; empty = a local SQLite file
+  databaseUrl: string; // postgresql://... (Supabase) in production; empty = a local SQLite file
+  databaseCaCert: string; // PEM of the database CA (Supabase), so TLS is verified, not only encrypted
+  databasePoolMax: number;
 
   // Sign-in and sessions
   appUrl: string; // public address, for the OAuth callback and the webhook URL
@@ -26,11 +30,10 @@ export type Settings = {
   botLogin: string;
   adminToken: string;
 
-  // The AI agent: Azure OpenAI, signed in with your Azure login (no API key).
+  // The AI agent: OpenAI GPT-OSS hosted on Groq.
   llmEnabled: boolean;
-  azureOpenaiEndpoint: string;
-  azureOpenaiDeployment: string;
-  azureOpenaiApiVersion: string;
+  groqApiKey: string;
+  groqModel: string;
 
   // Who may bid
   claimers: "anyone" | "collaborators";
@@ -90,6 +93,18 @@ function appEnv(): AppEnv {
   throw new Error(`APP_ENV must be development or production, got "${raw}"`);
 }
 
+/** DATABASE_CA_CERT may hold the PEM itself, or a path to the .crt file Supabase lets you download. */
+function caCert(value: string): string {
+  const v = value.trim();
+  // A PEM pasted into one .env line usually has its line breaks written as "\n".
+  if (!v || v.includes("-----BEGIN")) return v.replace(/\\n/g, "\n");
+  try {
+    return readFileSync(v, "utf8");
+  } catch {
+    throw new Error(`DATABASE_CA_CERT is neither a PEM certificate nor a readable file: ${v}`);
+  }
+}
+
 /** Only used in development, so a fresh clone works with no .env at all. */
 export const DEV_SESSION_SECRET = "claimbot-development-only-secret";
 
@@ -112,6 +127,8 @@ export function loadSettings(): Settings {
     githubClientSecret: text("GITHUB_CLIENT_SECRET", ""),
 
     databaseUrl: text("DATABASE_URL", ""),
+    databaseCaCert: caCert(text("DATABASE_CA_CERT", "")),
+    databasePoolMax: num("DATABASE_POOL_MAX", 5),
 
     githubToken: text("GITHUB_TOKEN", ""),
     githubWebhookSecret: text("GITHUB_WEBHOOK_SECRET", ""),
@@ -119,9 +136,8 @@ export function loadSettings(): Settings {
     adminToken: text("ADMIN_TOKEN", ""),
 
     llmEnabled: bool("LLM_ENABLED", true),
-    azureOpenaiEndpoint: text("AZURE_OPENAI_ENDPOINT", ""),
-    azureOpenaiDeployment: text("AZURE_OPENAI_DEPLOYMENT", "gpt-4o"),
-    azureOpenaiApiVersion: text("AZURE_OPENAI_API_VERSION", "2025-01-01-preview"),
+    groqApiKey: text("GROQ_API_KEY", "").trim(),
+    groqModel: text("GROQ_MODEL", "openai/gpt-oss-120b").trim() || "openai/gpt-oss-120b",
 
     claimers: oneOf("CLAIMERS", ["anyone", "collaborators"] as const, "anyone"),
 
@@ -176,11 +192,29 @@ export function productionProblems(s: Settings): ConfigProblem[] {
     "GITHUB_WEBHOOK_SECRET",
     "must be a random string of at least 20 characters, or every GitHub event is refused",
   );
-  need(
-    /^mysql/.test(s.databaseUrl) || /^sqlite:./.test(s.databaseUrl),
-    "DATABASE_URL",
-    "must be set (mysql://...), otherwise data goes to a SQLite file that many hosts wipe on restart",
-  );
+  const postgres = /^postgres(ql)?:\/\//.test(s.databaseUrl);
+  need(postgres, "DATABASE_URL", "must be your Supabase connection string (postgresql://...). Production does not run on SQLite or MySQL");
+  if (postgres) {
+    let host = "";
+    try {
+      host = new URL(s.databaseUrl).hostname;
+    } catch {
+      need(false, "DATABASE_URL", "is not a valid connection string");
+    }
+    const local = ["localhost", "127.0.0.1", "::1"].includes(host);
+    need(
+      local || Boolean(s.databaseCaCert),
+      "DATABASE_CA_CERT",
+      "is empty, so the database connection is encrypted but its certificate is not checked. Download the CA from Supabase (Project settings, Database, SSL configuration) and set it",
+      false,
+    );
+    need(
+      !/:6543(\/|$)/.test(s.databaseUrl),
+      "DATABASE_URL",
+      "uses the transaction pooler (port 6543). It works, but the session pooler (5432) suits a long running server better",
+      false,
+    );
+  }
   need(s.appMode === "live", "APP_MODE", "must not be simulate in production (it would open the simulator routes)");
 
   let url: URL | null = null;
@@ -199,8 +233,8 @@ export function productionProblems(s: Settings): ConfigProblem[] {
     need(!local, "APP_URL", "points at localhost; GitHub cannot reach it for webhooks or the sign-in callback", false);
   }
   need(
-    !s.llmEnabled || Boolean(s.azureOpenaiEndpoint),
-    "AZURE_OPENAI_ENDPOINT",
+    !s.llmEnabled || Boolean(s.groqApiKey),
+    "GROQ_API_KEY",
     "is empty while LLM_ENABLED=true; the agent will use keyword rules only",
     false,
   );

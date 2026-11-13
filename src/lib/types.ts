@@ -114,7 +114,7 @@ export type Health = {
   mode: "simulate" | "live";
   ai_enabled: boolean;
   ai_model: string | null;
-  database: "mysql" | "sqlite";
+  database: "postgres" | "mysql" | "sqlite";
   now: string;
 };
 
@@ -176,3 +176,73 @@ export type AdminInfo = {
   repositories: { full_name: string; enabled_by: string; enabled_at: string }[];
   accounts: { login: string; name: string | null; avatar_url: string | null; last_login: string; admin: boolean }[];
 };
+
+// --- Contributor features ---------------------------------------------------------------------
+export type BidPreview = {
+  issue_id: number;
+  hours: number;
+  trust: number;
+  speed: number;
+  load: number;
+  total: number;
+  eligible: boolean;
+  note: string;
+  weights: { trust: number; speed: number; load: number };
+  /** The same offer with other promises, so you can see what a shorter one buys. */
+  alternatives: { hours: number; total: number }[];
+  max_hours: number;
+  already_bid: boolean;
+  can_bid: boolean; // the round is open and you have not bid yet
+};
+
+export type Notification = {
+  id: number;
+  kind: string;
+  title: string;
+  body: string;
+  issue_id: number | null;
+  created_at: string;
+  read: boolean;
+};
+
+export type Away = { id: number; from: string; until: string; note: string; active: boolean };
+
+export type Recommendation = { issue: IssueCard; score: number; reasons: string[]; watching: boolean };
+
+export type Coaching = {
+  trust: number;
+  next_milestone: number | null;
+  on_time_to_milestone: number | null;
+  /** What your trust would become after each kind of ending. */
+  next_outcome: { outcome: string; after: number }[];
+  tips: string[];
+  badges: { id: string; label: string; detail: string; tone: string }[];
+  streak: number;
+};
+
+export type CalendarKind =
+  | "deadline"
+  | "checkin"
+  | "asked"
+  | "stall"
+  | "release"
+  | "bidding_closes"
+  | "watch_closes"
+  | "bid_placed"
+  | "won"
+  | "finished"
+  | "released"
+  | "away";
+
+export type CalendarEvent = {
+  id: string;
+  kind: CalendarKind;
+  start: string;
+  end: string | null; // away periods span days
+  title: string;
+  detail: string;
+  issue: { id: number; number: number; title: string; repo: string; status: Status } | null;
+  past: boolean;
+};
+
+export type Calendar = { now: string; events: CalendarEvent[]; feed_path: string };
