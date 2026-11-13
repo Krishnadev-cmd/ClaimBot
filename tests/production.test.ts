@@ -9,6 +9,7 @@ import { freshWorld, runtime } from "./helpers.ts";
 const { loadSettings, productionProblems } = await import("../src/server/config.ts");
 const http = await import("../src/server/http.ts");
 const auth = await import("../src/server/auth.ts");
+const { listRepos } = await import("../src/server/repos.ts");
 const { hit, resetLimits } = await import("../src/server/ratelimit.ts");
 const { migrate, acquireLease, MIGRATIONS } = await import("../src/server/schema.ts");
 
@@ -197,6 +198,44 @@ test("connect is refused for non-admins and for missing scopes", async () => {
   const noHooks = await auth.completeSignIn(s, db, "connect", "c", Date.now());
   assert.ok(!noHooks.ok && /admin:repo_hook/.test(noHooks.error));
   assert.equal(await auth.connection(db, s.sessionSecret), null);
+});
+
+test("repository listing identifies a rejected connection and tells the admin to reconnect", async () => {
+  const s = { ...runtime.settings(), ...GOOD };
+  const db = await runtime.database();
+  await auth.rememberAccount(db, { login: "maint", name: null, avatar_url: null }, Date.now());
+  await auth.saveConnection(db, s.sessionSecret, "maint", "gho_expired", "repo,admin:repo_hook", Date.now());
+  globalThis.fetch = (async (_input, init) => {
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get("User-Agent"), "ClaimBot");
+    assert.equal(headers.get("Authorization"), "Bearer gho_expired");
+    return Response.json({ message: "Bad credentials" }, { status: 401 });
+  }) as typeof fetch;
+  const response = await http.handle(async () => http.json(await listRepos(db, s)));
+  assert.equal(response.status, 409);
+  const { detail } = await response.json();
+  assert.match(detail, /GitHub answered 401.*Bad credentials/);
+  assert.match(detail, /Disconnect GitHub.*connect it again/);
+  assert.doesNotMatch(detail, /gho_expired/);
+});
+
+test("repository errors distinguish rate limits, SSO, permissions and non-JSON responses", async () => {
+  const s = { ...runtime.settings(), ...GOOD };
+  const db = await runtime.database();
+  await auth.rememberAccount(db, { login: "maint", name: null, avatar_url: null }, Date.now());
+  await auth.saveConnection(db, s.sessionSecret, "maint", "gho_test", "repo,admin:repo_hook", Date.now());
+  const cases = [
+    { response: Response.json({ message: "API rate limit exceeded" }, { status: 403, headers: { "x-ratelimit-remaining": "0" } }), expected: /Wait before trying again/ },
+    { response: Response.json({ message: "SSO required" }, { status: 403, headers: { "x-github-sso": "required" } }), expected: /organization's SSO/ },
+    { response: Response.json({ message: "Forbidden" }, { status: 403 }), expected: /OAuth app restrictions/ },
+    { response: new Response("upstream unavailable", { status: 503 }), expected: /GitHub answered 503.*No error message returned/ },
+  ];
+  for (const { response, expected } of cases) {
+    globalThis.fetch = (async () => response) as typeof fetch;
+    const result = await http.handle(async () => http.json(await listRepos(db, s)));
+    assert.equal(result.status, 502);
+    assert.match((await result.json()).detail, expected);
+  }
 });
 
 test("a failed token exchange returns to the sign-in page with a message", async () => {

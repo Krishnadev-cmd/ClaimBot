@@ -38,6 +38,7 @@ async function gh(tok: string, method: string, path: string, body?: unknown): Pr
       Authorization: `Bearer ${tok}`,
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
+      "User-Agent": "ClaimBot",
       "Content-Type": "application/json",
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -53,7 +54,25 @@ export async function enabledRepos(sql: Sql): Promise<{ full_name: string; enabl
 export async function listRepos(sql: Sql, settings: Settings): Promise<RepoRow[]> {
   const tok = await token(sql, settings);
   const res = await gh(tok, "GET", "/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member");
-  if (!res.ok) throw new RepoError(502, `GitHub answered ${res.status} listing repositories`);
+  if (!res.ok) {
+    const data: unknown = await res.json().catch(() => null);
+    const message = data && typeof data === "object" && "message" in data && typeof data.message === "string"
+      ? data.message.slice(0, 400).split(tok).join("[redacted]")
+      : "No error message returned";
+    let hint = "Try again later. If this persists, check the connected account's repository access.";
+    if (res.status === 401) {
+      hint = "The connected GitHub token is invalid or expired. Disconnect GitHub on the admin page, then connect it again.";
+    } else if (res.status === 429 || res.headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(message)) {
+      hint = "GitHub rate limit reached. Wait before trying again; reconnecting will not reset the limit.";
+    } else if (res.headers.has("x-github-sso")) {
+      hint = "Authorize the connected GitHub account's OAuth access for your organization's SSO, then try again.";
+    } else if (res.status === 403) {
+      hint = "Check your organization's OAuth app restrictions and the connected account's repository permissions.";
+    }
+    const requestId = res.headers.get("x-github-request-id");
+    console.error("[github repos]", { status: res.status, requestId });
+    throw new RepoError(res.status === 401 ? 409 : 502, `GitHub answered ${res.status} listing repositories: ${message}. ${hint}`);
+  }
   const repos = (await res.json()) as {
     full_name: string;
     private: boolean;

@@ -142,7 +142,7 @@ export function newState(): string {
 export async function exchangeCode(settings: Settings, code: string): Promise<{ token: string; scopes: string }> {
   const res = await fetch("https://github.com/login/oauth/access_token", {
     method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    headers: { Accept: "application/json", "Content-Type": "application/json", "User-Agent": "ClaimBot" },
     body: JSON.stringify({
       client_id: settings.githubClientId,
       client_secret: settings.githubClientSecret,
@@ -160,7 +160,7 @@ export type GitHubUser = { login: string; name: string | null; avatar_url: strin
 
 export async function fetchUser(token: string): Promise<GitHubUser> {
   const res = await fetch("https://api.github.com/user", {
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ClaimBot" },
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) throw new AuthError(401, `GitHub /user answered ${res.status}`);
