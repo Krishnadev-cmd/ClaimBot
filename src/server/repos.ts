@@ -103,9 +103,10 @@ export async function enableRepo(sql: Sql, settings: Settings, fullName: string,
     events: HOOK_EVENTS,
     config: { url: webhookUrl(settings), content_type: "json", secret: settings.githubWebhookSecret, insecure_ssl: "0" },
   });
-  // 422 = a hook with this URL already exists: fine, ClaimBot is on either way.
-  if (!res.ok && res.status !== 422) throw new RepoError(502, `GitHub answered ${res.status} creating the webhook: ${await res.text()}`);
-  const hookId = res.ok ? Number(((await res.json()) as { id: number }).id) : null;
+  // 422 can mean any validation failure, not just an existing webhook. Do not
+  // report a repository as active unless GitHub confirms webhook creation.
+  if (!res.ok) throw new RepoError(502, `GitHub answered ${res.status} creating the webhook: ${await res.text()}`);
+  const hookId = Number(((await res.json()) as { id: number }).id);
   await sql.run("DELETE FROM repositories WHERE LOWER(full_name) = ?", [fullName.toLowerCase()]);
   await sql.run("INSERT INTO repositories (full_name, hook_id, enabled_by, enabled_at) VALUES (?, ?, ?, ?)", [fullName, hookId, by, now]);
 }

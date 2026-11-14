@@ -12,6 +12,8 @@ export type Delivery = {
   rawBody: string; // the exact bytes GitHub signed
 };
 
+class DuplicateDelivery extends Error {}
+
 export async function receiveWebhook(d: Delivery): Promise<{ status: number; body: Record<string, unknown> }> {
   // The signature covers the RAW body, so check it before parsing anything.
   const s = settings();
@@ -23,10 +25,14 @@ export async function receiveWebhook(d: Delivery): Promise<{ status: number; bod
     return { status: 401, body: { detail: "bad signature" } };
   }
   if (d.event === "ping") return { status: 200, body: { ok: true, result: "pong" } };
+  if (!d.deliveryId.trim()) return { status: 400, body: { detail: "X-GitHub-Delivery is required" } };
 
   let payload: Payload;
   try {
     payload = JSON.parse(d.rawBody || "{}") as Payload;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return { status: 400, body: { detail: "body must be a JSON object" } };
+    }
   } catch {
     return { status: 400, body: { detail: "body is not JSON" } };
   }
@@ -36,18 +42,23 @@ export async function receiveWebhook(d: Delivery): Promise<{ status: number; bod
       if (d.deliveryId) {
         // Insert the delivery id first: a retried delivery fails right here, on the unique
         // key, before it can place the same bid twice. It is all one transaction.
-        await bot.store.sql.run("INSERT INTO webhook_deliveries (id, event, received_at) VALUES (?, ?, ?)", [
-          d.deliveryId,
-          d.event,
-          bot.now(),
-        ]);
+        try {
+          await bot.store.sql.run("INSERT INTO webhook_deliveries (id, event, received_at) VALUES (?, ?, ?)", [
+            d.deliveryId,
+            d.event,
+            bot.now(),
+          ]);
+        } catch (error) {
+          if (isDuplicateKeyError(error)) throw new DuplicateDelivery();
+          throw error;
+        }
       }
       return dispatch(bot, d.event, payload);
     });
     console.log(`webhook ${d.event}/${payload.action ?? ""} -> ${result}`);
     return { status: 200, body: { ok: true, result } };
   } catch (error) {
-    if (isDuplicateKeyError(error)) return { status: 200, body: { ok: true, result: "duplicate delivery, ignored" } };
+    if (error instanceof DuplicateDelivery) return { status: 200, body: { ok: true, result: "duplicate delivery, ignored" } };
     throw error;
   }
 }

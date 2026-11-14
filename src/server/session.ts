@@ -7,12 +7,12 @@
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { NextResponse } from "next/server";
-import { SESSION_COOKIE, SESSION_DAYS, readSession, signSession, type Session } from "./auth.ts";
+import { SESSION_COOKIE, SESSION_DAYS, readCurrentSession, signSession, type Session } from "./auth.ts";
 import { settings } from "./runtime.ts";
 
 export async function getSession(): Promise<Session | null> {
   const jar = await cookies();
-  return readSession(settings().sessionSecret, jar.get(SESSION_COOKIE)?.value, Date.now());
+  return readCurrentSession(settings(), jar.get(SESSION_COOKIE)?.value, Date.now());
 }
 
 export async function requireSession(): Promise<Session> {

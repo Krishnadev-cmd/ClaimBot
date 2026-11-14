@@ -7,6 +7,9 @@
 // `npm run test:postgres` sets TEST_DATABASE_URL and runs the same tests against real
 // PostgreSQL (scripts/test-postgres.mjs), through the same driver production uses.
 
+import { after } from "node:test";
+
+process.env.APP_ENV = "development";
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || "sqlite::memory:";
 process.env.APP_MODE = "simulate";
 process.env.LLM_ENABLED = "false"; // never call Groq from the tests
@@ -17,6 +20,8 @@ const { loadSettings } = await import("../src/server/config.ts");
 const runtime = await import("../src/server/runtime.ts");
 const sim = await import("../src/server/sim.ts");
 const board = await import("../src/server/services/board.ts");
+
+after(async () => { await (await runtime.database()).close(); });
 
 export { board, runtime, sim };
 export const REPO = "harborbooks/ledger";

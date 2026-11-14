@@ -1,0 +1,39 @@
+{
+  "generatedAt": "2026-11-14T07:12:30.714Z",
+  "node": "v24.14.1",
+  "database": "localhost PGlite via node-postgres",
+  "scope": "Single-process service-layer reads; synthetic data; no HTTP, browser, GitHub, AI, remote network, or multi-instance load. Not a production capacity claim.",
+  "fixture": {
+    "issues": 500,
+    "bids": 2500
+  },
+  "samples": [
+    {
+      "concurrency": 1,
+      "operations": 100,
+      "errors": 0,
+      "p50Ms": 5.06,
+      "p95Ms": 5.83,
+      "p99Ms": 6.95,
+      "operationsPerSecond": 194.47
+    },
+    {
+      "concurrency": 5,
+      "operations": 100,
+      "errors": 0,
+      "p50Ms": 16.42,
+      "p95Ms": 19.62,
+      "p99Ms": 21.28,
+      "operationsPerSecond": 300.16
+    },
+    {
+      "concurrency": 20,
+      "operations": 100,
+      "errors": 0,
+      "p50Ms": 67.64,
+      "p95Ms": 94.53,
+      "p99Ms": 103.43,
+      "operationsPerSecond": 271.31
+    }
+  ]
+}

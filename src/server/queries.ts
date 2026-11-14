@@ -93,13 +93,15 @@ export async function listIssues(status?: string): Promise<T.IssueCard[]> {
     "SELECT issue_id, round, COUNT(*) AS n FROM bids GROUP BY issue_id, round",
   );
   const open = (await db.all("SELECT * FROM assignments WHERE ended_at IS NULL")).map((r) => fromRow(ASSIGNMENTS, r));
+  const offersByRound = new Map(offers.map((o) => [`${Number(o.issue_id)}:${Number(o.round)}`, Number(o.n)]));
+  const holdersByIssue = new Map(open.map((a) => [a.issueId, a]));
 
   const at = now();
   return rows.map((row) => {
     const issue = { ...fromRow(ISSUES, row), bids: [], assignments: [], events: [] } as Issue;
-    const n = offers.find((o) => Number(o.issue_id) === issue.id && Number(o.round) === issue.round);
-    const holder = open.find((a) => a.issueId === issue.id) ?? null;
-    return cardOut(issue, Number(n?.n ?? 0), holder, at);
+    const n = offersByRound.get(`${issue.id}:${issue.round}`) ?? 0;
+    const holder = holdersByIssue.get(issue.id) ?? null;
+    return cardOut(issue, n, holder, at);
   });
 }
 
@@ -201,6 +203,7 @@ export async function getContributor(login: string): Promise<T.ContributorDetail
 export async function getHealth(): Promise<T.Health> {
   const s = settings();
   const db = await database();
+  await db.all("SELECT 1 AS ok"); // An initialized pool does not prove the database is still reachable.
   return {
     status: "ok",
     mode: s.appMode,

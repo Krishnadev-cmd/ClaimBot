@@ -6,7 +6,7 @@
 // gets the full error under the same reference.
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { AuthError, SESSION_COOKIE, readSession, type Session } from "./auth.ts";
+import { AuthError, SESSION_COOKIE, readCurrentSession, type Session } from "./auth.ts";
 import { ActionError } from "./me.ts";
 import { clientIp, hit, type Limit } from "./ratelimit.ts";
 import { RepoError } from "./repos.ts";
@@ -42,7 +42,11 @@ export async function handle(work: () => Promise<Response>): Promise<Response> {
 export function sessionOf(request: Request): Session | null {
   const cookie = request.headers.get("cookie") ?? "";
   const raw = cookie.split(/;\s*/).find((c) => c.startsWith(`${SESSION_COOKIE}=`));
-  return readSession(settings().sessionSecret, raw ? decodeURIComponent(raw.slice(SESSION_COOKIE.length + 1)) : undefined, Date.now());
+  try {
+    return readCurrentSession(settings(), raw ? decodeURIComponent(raw.slice(SESSION_COOKIE.length + 1)) : undefined, Date.now());
+  } catch {
+    return null; // Malformed cookie encoding is an invalid session, not a server error.
+  }
 }
 
 /** Constant-time string comparison, so the response time says nothing about the secret. */

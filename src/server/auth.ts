@@ -93,6 +93,12 @@ export function roleOf(settings: Settings, login: string): Role {
   return settings.adminLogins.includes(login.toLowerCase()) ? "admin" : "member";
 }
 
+/** Re-check current permissions; a signed cookie must not preserve removed admin access. */
+export function readCurrentSession(settings: Settings, token: string | undefined, now: number): Session | null {
+  const session = readSession(settings.sessionSecret, token, now);
+  return session ? { ...session, role: roleOf(settings, session.login) } : null;
+}
+
 // --- Stored GitHub tokens ---------------------------------------------------------------------
 export function encrypt(secret: string, plain: string): string {
   const iv = randomBytes(12);

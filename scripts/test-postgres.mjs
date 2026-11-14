@@ -18,11 +18,14 @@ await server.start();
 const { rows } = await db.query("SHOW server_version");
 console.log(`PostgreSQL ${rows[0].server_version} (PGlite) on 127.0.0.1:${port}`);
 
-const child = spawn(process.execPath, ["--test", "--test-concurrency=1", "tests/"], {
-  stdio: "inherit",
-  env: { ...process.env, TEST_DATABASE_URL: `postgresql://postgres:postgres@127.0.0.1:${port}/postgres` },
-});
-const code = await new Promise((resolve) => child.on("exit", resolve));
-await server.stop();
-await db.close();
-process.exit(code ?? 1);
+try {
+  const child = spawn(process.execPath, [process.argv[2] ?? "scripts/test.mjs", ...process.argv.slice(3)], {
+    stdio: "inherit",
+    env: { ...process.env, TEST_DATABASE_URL: `postgresql://postgres:postgres@127.0.0.1:${port}/postgres` },
+  });
+  const code = await new Promise((resolve, reject) => { child.on("exit", resolve); child.on("error", reject); });
+  process.exitCode = code ?? 1;
+} finally {
+  await server.stop();
+  await db.close();
+}

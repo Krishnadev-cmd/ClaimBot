@@ -162,11 +162,7 @@ export function run<T>(fn: (bot: Bot) => Promise<T>): Promise<T> {
 
 /** One pass of the agent's routine. Called by the scheduler and by POST /api/admin/tick. */
 export async function tick(): Promise<void> {
-  try {
-    await run(checkins.tick);
-  } catch (error) {
-    console.error("tick failed:", error);
-  }
+  await run(checkins.tick); // HTTP callers must see failures; the scheduler catches its own errors.
 }
 
 /** This process's name in the scheduler lease. */

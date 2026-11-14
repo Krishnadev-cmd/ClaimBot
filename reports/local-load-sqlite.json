@@ -1,0 +1,39 @@
+{
+  "generatedAt": "2026-11-14T07:12:09.097Z",
+  "node": "v24.14.1",
+  "database": "in-memory SQLite",
+  "scope": "Single-process service-layer reads; synthetic data; no HTTP, browser, GitHub, AI, remote network, or multi-instance load. Not a production capacity claim.",
+  "fixture": {
+    "issues": 500,
+    "bids": 2500
+  },
+  "samples": [
+    {
+      "concurrency": 1,
+      "operations": 100,
+      "errors": 0,
+      "p50Ms": 3.22,
+      "p95Ms": 4.27,
+      "p99Ms": 4.93,
+      "operationsPerSecond": 297.56
+    },
+    {
+      "concurrency": 5,
+      "operations": 100,
+      "errors": 0,
+      "p50Ms": 16.15,
+      "p95Ms": 17.87,
+      "p99Ms": 18.14,
+      "operationsPerSecond": 305.46
+    },
+    {
+      "concurrency": 20,
+      "operations": 100,
+      "errors": 0,
+      "p50Ms": 69.69,
+      "p95Ms": 77.19,
+      "p99Ms": 77.19,
+      "operationsPerSecond": 282.44
+    }
+  ]
+}

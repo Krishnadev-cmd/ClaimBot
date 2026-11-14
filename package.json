@@ -9,8 +9,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test --test-concurrency=1 tests/",
+    "test": "node scripts/test.mjs",
     "test:postgres": "node scripts/test-postgres.mjs",
+    "test:load": "node scripts/load-smoke.mjs",
+    "test:load:postgres": "node scripts/test-postgres.mjs scripts/load-smoke.mjs",
+    "test:http": "node scripts/http-smoke.mjs",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs"
   },
   "dependencies": {

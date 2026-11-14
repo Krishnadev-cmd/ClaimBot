@@ -8,6 +8,10 @@ system font, repository-style tabs), so contributors feel at home.
 
 For a walkthrough with actions and expected results, see the [user testing guide](USER_TESTING_GUIDE.md).
 
+Before onboarding real maintainers, read the [production readiness assessment](docs/PRODUCTION_READINESS.md)
+and [maintainer launch plan](docs/LAUNCH_PLAN.md). Repeatable local checks are available with
+`npm test`, `npm run test:postgres`, `npm run test:load:postgres`, and (after building) `npm run test:http`.
+
 | | Development (`APP_ENV=development`, the default) | Production (`APP_ENV=production`) |
 |---|---|---|
 | GitHub | fake: every call is recorded on the GitHub log page | real REST calls and webhooks |
