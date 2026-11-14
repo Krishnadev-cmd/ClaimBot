@@ -206,6 +206,58 @@ test("connecting GitHub stores the admin's token as ClaimBot's access", async ()
   assert.equal((await auth.connection(db, s.sessionSecret))?.token, "gho_admin_token");
 });
 
+test("ordinary sign-in refreshes an existing connection for the same admin when GitHub grants repo scopes", async () => {
+  const s = { ...runtime.settings(), ...GOOD };
+  const db = await runtime.database();
+  fakeGitHub("maint", "repo,admin:repo_hook,read:user", "gho_old");
+  assert.ok((await auth.completeSignIn(s, db, "connect", "c", Date.now())).ok);
+  fakeGitHub("maint", "repo,admin:repo_hook,read:user", "gho_fresh");
+  assert.ok((await auth.completeSignIn(s, db, "signin", "c", Date.now())).ok);
+  assert.equal((await auth.connection(db, s.sessionSecret))?.token, "gho_fresh");
+});
+
+test("ordinary sign-in with only read:user keeps the repo connection rather than storing an unusable token", async () => {
+  const s = { ...runtime.settings(), ...GOOD };
+  const db = await runtime.database();
+  fakeGitHub("maint", "repo,admin:repo_hook,read:user", "gho_repo");
+  await auth.completeSignIn(s, db, "connect", "c", Date.now());
+  fakeGitHub("maint", "read:user", "gho_signin");
+  assert.ok((await auth.completeSignIn(s, db, "signin", "c", Date.now())).ok);
+  assert.equal((await auth.connection(db, s.sessionSecret))?.token, "gho_repo");
+});
+
+test("ordinary sign-in cannot establish a new connection or replace another admin's connection", async () => {
+  const s = { ...runtime.settings(), ...GOOD, adminLogins: ["maint", "other"] };
+  const db = await runtime.database();
+  await db.run("DELETE FROM accounts");
+  fakeGitHub("maint", "repo,admin:repo_hook,read:user", "gho_maint");
+  assert.ok((await auth.completeSignIn(s, db, "signin", "c", Date.now())).ok);
+  assert.equal(await auth.connection(db, s.sessionSecret), null);
+  await auth.completeSignIn(s, db, "connect", "c", Date.now());
+  fakeGitHub("other", "repo,admin:repo_hook,read:user", "gho_other");
+  assert.ok((await auth.completeSignIn(s, db, "signin", "c", Date.now())).ok);
+  const conn = await auth.connection(db, s.sessionSecret);
+  assert.equal(conn?.login, "maint");
+  assert.equal(conn?.token, "gho_maint");
+});
+
+test("GitHub authentication proceeds while the database is still initializing", { timeout: 2_000 }, async () => {
+  const s = { ...runtime.settings(), ...GOOD };
+  const db = await runtime.database();
+  let release!: (value: typeof db) => void;
+  const databaseReady = new Promise<typeof db>((resolve) => { release = resolve; });
+  globalThis.fetch = (async (input, init) => {
+    assert.equal(init?.cache, "no-store");
+    if (String(input).includes("access_token")) return Response.json({ access_token: "gho_test", scope: "read:user" });
+    release(db); // A serial database-first implementation would never get here.
+    return Response.json({ login: "ann", name: null, avatar_url: null });
+  }) as typeof fetch;
+  const stages: string[] = [];
+  const result = await auth.completeSignIn(s, databaseReady, "signin", "c", Date.now(), (name) => stages.push(name));
+  assert.ok(result.ok);
+  for (const name of ["github_exchange", "github_user", "database", "account_save"]) assert.ok(stages.includes(name));
+});
+
 test("connect is refused for non-admins and for missing scopes", async () => {
   const s = { ...runtime.settings(), ...GOOD };
   const db = await runtime.database();

@@ -212,7 +212,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                   <span className="label">Simulated</span>
                 </div>
               ) : info.connection || info.token_from_env ? (
-                <RepoManager />
+                <RepoManager key={`${info.connection?.login ?? "none"}:${info.connection?.connected_at ?? ""}`} />
               ) : (
                 <p className="px-4 py-6 text-center text-sm text-muted">Connect GitHub to choose repositories.</p>
               )}

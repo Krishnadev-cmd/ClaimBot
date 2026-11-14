@@ -142,6 +142,7 @@ export function newState(): string {
 export async function exchangeCode(settings: Settings, code: string): Promise<{ token: string; scopes: string }> {
   const res = await fetch("https://github.com/login/oauth/access_token", {
     method: "POST",
+    cache: "no-store",
     headers: { Accept: "application/json", "Content-Type": "application/json", "User-Agent": "ClaimBot" },
     body: JSON.stringify({
       client_id: settings.githubClientId,
@@ -160,6 +161,7 @@ export type GitHubUser = { login: string; name: string | null; avatar_url: strin
 
 export async function fetchUser(token: string): Promise<GitHubUser> {
   const res = await fetch("https://api.github.com/user", {
+    cache: "no-store",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "ClaimBot" },
     signal: AbortSignal.timeout(15_000),
   });
@@ -230,21 +232,51 @@ export type SignInResult = { ok: true; session: Session; redirect: string } | { 
  *  state cookie first): trade the code for a token, read the user, remember them, and for
  *  "connect" store the token as ClaimBot's GitHub access. Plain code, so the tests can drive
  *  the whole flow against a stand-in for GitHub. */
-export async function completeSignIn(settings: Settings, sql: Sql, intent: Intent, code: string, now: number): Promise<SignInResult> {
+export async function completeSignIn(
+  settings: Settings,
+  sql: Sql | Promise<Sql>,
+  intent: Intent,
+  code: string,
+  now: number,
+  timing: (name: string, ms: number) => void = () => {},
+): Promise<SignInResult> {
   if (!code) return { ok: false, redirect: "/login", error: "GitHub did not send a sign-in code. Please try again." };
   try {
-    const { token, scopes } = await exchangeCode(settings, code);
-    const user = await fetchUser(token);
-    await rememberAccount(sql, user, now);
+    async function measure<T>(name: string, work: () => Promise<T>): Promise<T> {
+      const start = performance.now();
+      try { return await work(); }
+      finally { timing(name, performance.now() - start); }
+    }
+    // Database cold starts and GitHub authentication are independent. Await both
+    // together so login does not pay the sum of their network latencies.
+    const [identity, db] = await Promise.all([
+      (async () => {
+        const exchanged = await measure("github_exchange", () => exchangeCode(settings, code));
+        const user = await measure("github_user", () => fetchUser(exchanged.token));
+        return { ...exchanged, user };
+      })(),
+      measure("database", () => Promise.resolve(sql)),
+    ]);
+    const { token, scopes, user } = identity;
+    await measure("account_save", () => rememberAccount(db, user, now));
+    const granted = scopes.split(/[ ,]+/).filter(Boolean);
+    const repositoryAccess = granted.includes("repo") && granted.includes("admin:repo_hook");
 
     if (intent === "connect") {
       if (roleOf(settings, user.login) !== "admin") return { ok: false, redirect: "/admin", error: `${user.login} is not in ADMIN_LOGINS` };
-      const granted = scopes.split(",").map((x) => x.trim());
       if (!granted.includes("repo")) return { ok: false, redirect: "/admin", error: "GitHub did not grant repository access" };
       if (!granted.includes("admin:repo_hook")) {
         return { ok: false, redirect: "/admin", error: "GitHub did not grant webhook access (admin:repo_hook)" };
       }
-      await saveConnection(sql, settings.sessionSecret, user.login, token, scopes, now);
+      await measure("connection_save", () => saveConnection(db, settings.sessionSecret, user.login, token, scopes, now));
+    } else if (roleOf(settings, user.login) === "admin" && repositoryAccess) {
+      // GitHub may issue a fresh repo-scoped token during ordinary sign-in. Keep
+      // an existing connection for this same account current, even if its previous
+      // token was revoked. Never connect a new account or replace another admin.
+      const previous = await connection(db, settings.sessionSecret);
+      if (previous?.login.toLowerCase() === user.login.toLowerCase()) {
+        await measure("connection_save", () => saveConnection(db, settings.sessionSecret, user.login, token, scopes, now));
+      }
     }
     return {
       ok: true,

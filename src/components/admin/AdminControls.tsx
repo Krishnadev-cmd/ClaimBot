@@ -30,10 +30,18 @@ export function DisconnectButton() {
   const [confirm, setConfirm] = useState(false);
   const [pending, start] = useTransition();
   async function go() {
-    await fetch("/api/admin/connection", { method: "DELETE" });
-    toast("GitHub disconnected");
-    start(() => router.refresh());
-    setConfirm(false);
+    try {
+      const res = await fetch("/api/admin/connection", { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.detail ?? `Disconnect failed (${res.status}). Please try again.`);
+      }
+      toast("GitHub disconnected");
+      start(() => router.refresh());
+      setConfirm(false);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Disconnect failed. Please try again.", "danger");
+    }
   }
   return confirm ? (
     <span className="inline-flex items-center gap-2">

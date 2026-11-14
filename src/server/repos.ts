@@ -34,6 +34,7 @@ async function token(sql: Sql, settings: Settings): Promise<string> {
 async function gh(tok: string, method: string, path: string, body?: unknown): Promise<Response> {
   return fetch(`https://api.github.com${path}`, {
     method,
+    cache: "no-store",
     headers: {
       Authorization: `Bearer ${tok}`,
       Accept: "application/vnd.github+json",

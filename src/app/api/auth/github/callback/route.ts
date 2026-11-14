@@ -27,8 +27,19 @@ export async function GET(request: Request) {
   if (s.appEnv !== "production") return back(request, "/login");
   if (q.get("error")) return back(request, "/login", "GitHub sign-in was cancelled.");
   if (!expected || q.get("state") !== expected) return back(request, "/login", "The sign-in expired. Please try again.");
+  if (!q.get("code")) return back(request, "/login", "GitHub did not send a sign-in code. Please try again.");
 
-  const result = await completeSignIn(s, await database(), intent === "connect" ? "connect" : "signin", q.get("code") ?? "", Date.now());
-  if (!result.ok) return back(request, result.redirect, result.error);
-  return setSessionCookie(back(request, result.redirect), result.session);
+  const start = performance.now();
+  const timings: string[] = [];
+  const result = await completeSignIn(s, database(), intent === "connect" ? "connect" : "signin", q.get("code") ?? "", Date.now(), (name, ms) => {
+    timings.push(`${name};dur=${ms.toFixed(1)}`);
+  });
+  timings.push(`total;dur=${(performance.now() - start).toFixed(1)}`);
+  console.info("[github oauth]", { ok: result.ok, intent, timing: timings.join(", ") });
+  const response = result.ok
+    ? setSessionCookie(back(request, result.redirect), result.session)
+    : back(request, result.redirect, result.error);
+  response.headers.set("Server-Timing", timings.join(", "));
+  response.headers.set("Cache-Control", "no-store");
+  return response;
 }

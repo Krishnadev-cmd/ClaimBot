@@ -6,6 +6,8 @@ One Next.js app: the dashboard, the API routes, the webhook receiver and the bac
 agent all run in a single process. It looks and feels like GitHub (Primer colours, the
 system font, repository-style tabs), so contributors feel at home.
 
+For a walkthrough with actions and expected results, see the [user testing guide](USER_TESTING_GUIDE.md).
+
 | | Development (`APP_ENV=development`, the default) | Production (`APP_ENV=production`) |
 |---|---|---|
 | GitHub | fake: every call is recorded on the GitHub log page | real REST calls and webhooks |
@@ -169,6 +171,34 @@ The agent's background timer and the in-process write queue still require a sing
 long-running server for reliable production operation. Vercel can suspend timers and
 run multiple instances; these pool safeguards do not provide background scheduling or
 cross-instance write serialization.
+
+The checked-in `vercel.json` selects Mumbai (`bom1`) to match this deployment's Supabase
+region (`ap-south-1`). If you move the database, update the function region too. This avoids
+paying intercontinental latency on every database query.
+
+### Diagnosing GitHub sign-in and repository access
+
+Sign-in validates a new GitHub token, while repository access uses the encrypted token
+saved by **Connect GitHub**. If GitHub revokes or expires that saved token, ordinary login
+can succeed while repository listing returns 401. Sign-in now refreshes an existing
+connection only when it belongs to the same admin and the new token has both repository
+and webhook scopes. Otherwise use **Reconnect** to grant the needed access explicitly.
+
+The OAuth callback starts database initialization alongside GitHub authentication.
+Its response includes `Server-Timing`; Vercel logs show the same measurements under
+`[github oauth]`: `database`, `github_exchange`, `github_user`, `account_save`, and, when
+applicable, `connection_save`. These identify which step is slow without logging tokens.
+
+For read-only checks against the database configured in your local environment:
+
+```bash
+node --env-file-if-exists=.env scripts/diagnose-github.mjs
+```
+
+The script reports connection metadata, GitHub response statuses, and elapsed times.
+It never prints tokens or passwords or changes the stored connection. The local
+environment may differ from Vercel Production. A TLS validation error must be resolved
+with the correct trusted CA; do not disable certificate verification to run the check.
 
 ### What production mode protects
 
