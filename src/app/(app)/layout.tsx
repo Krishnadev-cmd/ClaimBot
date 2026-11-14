@@ -53,9 +53,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <span className="hidden text-muted sm:inline">{sim ? sim.repo.split("/")[0] : "claimbot"}</span>
             <span className="hidden text-muted sm:inline">/</span>
             <span className="truncate font-semibold">{sim ? sim.repo.split("/")[1] : "board"}</span>
-            <span className={`label ml-2 hidden sm:inline-flex ${development ? "" : "tone-green"}`}>
-              {development ? "Development" : "Production"}
-            </span>
+            {development && <span className="label ml-2 hidden sm:inline-flex">Development</span>}
           </nav>
 
           <div className="ml-auto flex items-center gap-2">
@@ -64,18 +62,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               admin={admin}
               development={development}
             />
-            {health && (
-              <span
-                className="hidden h-8 items-center gap-2 rounded-md border border-line px-2 text-xs lg:inline-flex"
-                title={
-                  health.ai_enabled ? "Replies are read by the language model" : "Set LLM_ENABLED=true and GROQ_API_KEY to use Groq"
-                }
-              >
-                <span className={` size-2 rounded-full ${health.ai_enabled ? "bg-success" : "bg-muted"}`} />
-                <span className="text-muted">Agent</span>
-                <span className="font-mono">{health.ai_enabled ? health.ai_model : "rules"}</span>
-              </span>
-            )}
             <ThemeToggle />
             <NotificationBell items={inbox.items} unread={inbox.unread} now={health?.now ?? new Date().toISOString()} />
             <UserMenu login={me.login} name={me.name} avatar={me.avatar} admin={admin} development={development} />

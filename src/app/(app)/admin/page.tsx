@@ -40,10 +40,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </span>
         <div className="flex-1">
           <h1 className="text-2xl font-semibold tracking-tight">Admin</h1>
-          <p className="text-sm text-muted">
-            {dev ? "Development" : "Production"} · {info.mode === "live" ? "real GitHub" : "fake GitHub"} · {health.database} · agent on{" "}
-            {health.ai_enabled ? health.ai_model : "keyword rules"}
-          </p>
+          <p className="text-sm text-muted">Manage GitHub access, repositories, and agent settings.</p>
         </div>
         <RunTickButton />
       </div>
