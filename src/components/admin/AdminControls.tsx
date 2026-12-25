@@ -105,12 +105,17 @@ export function RepoManager() {
   const router = useRouter();
   const [repos, setRepos] = useState<Repo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reconnect, setReconnect] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
 
   useEffect(() => {
     fetch("/api/admin/repos")
-      .then(async (res) => (res.ok ? setRepos(await res.json()) : setError((await res.json()).detail ?? `failed with ${res.status}`)))
+      .then(async (res) => {
+        if (res.ok) return setRepos(await res.json());
+        setReconnect(res.status === 409); // no usable GitHub token: only connecting again helps
+        setError((await res.json()).detail ?? `failed with ${res.status}`);
+      })
       .catch((e) => setError(String(e)));
   }, []);
 
@@ -137,7 +142,16 @@ export function RepoManager() {
           <input className="input pl-8" placeholder="Find a repository…" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </label>
       </div>
-      {error && <p className="tone-red border-b border-line bg-(--t-bg) px-4 py-2 text-sm text-danger">{error}</p>}
+      {error && (
+        <div className="tone-red flex flex-wrap items-center gap-3 border-b border-line bg-(--t-bg) px-4 py-2 text-sm text-danger">
+          <p className="min-w-0 flex-1 basis-64">{error}</p>
+          {reconnect && (
+            <a href="/api/auth/github?intent=connect" className="btn btn-sm">
+              <Icon name="github" /> Reconnect GitHub
+            </a>
+          )}
+        </div>
+      )}
       {repos === null &&
         !error &&
         [0, 1, 2].map((i) => (

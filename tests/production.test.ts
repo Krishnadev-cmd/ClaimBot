@@ -288,7 +288,7 @@ test("repository listing identifies a rejected connection and tells the admin to
   assert.equal(response.status, 409);
   const { detail } = await response.json();
   assert.match(detail, /GitHub answered 401.*Bad credentials/);
-  assert.match(detail, /Disconnect GitHub.*connect it again/);
+  assert.match(detail, /Press Reconnect GitHub/);
   assert.doesNotMatch(detail, /gho_expired/);
 });
 

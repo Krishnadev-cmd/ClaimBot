@@ -63,7 +63,7 @@ export async function listRepos(sql: Sql, settings: Settings): Promise<RepoRow[]
       : "No error message returned";
     let hint = "Try again later. If this persists, check the connected account's repository access.";
     if (res.status === 401) {
-      hint = "The connected GitHub token is invalid or expired. Disconnect GitHub on the admin page, then connect it again.";
+      hint = "The saved GitHub token was revoked or has expired. Press Reconnect GitHub to replace it; signing in again is not enough.";
     } else if (res.status === 429 || res.headers.get("x-ratelimit-remaining") === "0" || /rate limit/i.test(message)) {
       hint = "GitHub rate limit reached. Wait before trying again; reconnecting will not reset the limit.";
     } else if (res.headers.has("x-github-sso")) {
