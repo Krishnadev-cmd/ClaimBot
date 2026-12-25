@@ -220,7 +220,7 @@ export async function tick(budgetMs = 40_000): Promise<void> {
 
 /** On Vercel the timer below sleeps whenever nobody is visiting, so visits and webhooks also
  *  move the routine along: at most once per TICK_SECONDS across all instances. An outside
- *  scheduler is still needed for quiet periods (see README). */
+ *  scheduler is still needed for quiet periods (see docs/DEPLOYMENT.md). */
 export async function nudge(): Promise<void> {
   if (process.env.VERCEL !== "1") return;
   try {

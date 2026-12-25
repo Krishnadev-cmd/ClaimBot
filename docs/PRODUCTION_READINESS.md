@@ -17,7 +17,7 @@ remote Supabase latency. Step 5 below covers the first two.
    offers and ends duplicate holders, if there are any, before adding unique indexes.
 2. In the host's production environment set `APP_ENV=production` and everything it requires
    (the server refuses to start otherwise), plus `ADMIN_TOKEN`.
-3. On Vercel, turn on the scheduler (README, "Vercel needs an outside scheduler").
+3. On Vercel, turn on the scheduler ([deployment guide](DEPLOYMENT.md#database-connections-on-vercel)).
 4. Point an uptime monitor at `/api/health`: alert on a status other than 200, and on
    `"agent":"late"`.
 5. On a sandbox repository, walk label → claim → award → reply → PR → merge

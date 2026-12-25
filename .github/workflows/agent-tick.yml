@@ -1,5 +1,5 @@
 # Runs ClaimBot's routine from outside, for hosts that suspend timers (Vercel). Does nothing
-# until the CLAIMBOT_URL variable and the CLAIMBOT_ADMIN_TOKEN secret are set (see README).
+# until the CLAIMBOT_URL variable and the CLAIMBOT_ADMIN_TOKEN secret are set (see docs/DEPLOYMENT.md).
 name: Agent routine
 
 on:
