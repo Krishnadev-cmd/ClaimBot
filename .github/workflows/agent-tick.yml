@@ -17,7 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: curl --fail-with-body --silent --show-error --max-time 90 -X POST -H "X-Admin-Token: $TOKEN" "$URL/api/admin/tick"
+      - run: |
+          curl --fail-with-body --silent --show-error --max-time 90 -X POST -H "X-Admin-Token: $TOKEN" "$URL/api/admin/tick"
         env:
           URL: ${{ vars.CLAIMBOT_URL }}
           TOKEN: ${{ secrets.CLAIMBOT_ADMIN_TOKEN }}
