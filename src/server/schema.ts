@@ -6,7 +6,8 @@
 //   assignments         someone holding an issue; ends with exactly one outcome
 //   events              the issue's timeline (bot said / person said / state changed)
 //   trust_events        one line of a contributor's trust history
-//   webhook_deliveries  GitHub deliveries already handled (GitHub retries slow ones)
+//   webhook_deliveries  GitHub's events: saved first, then handled, retried if that fails
+//   github_outbox       calls to GitHub waiting to be sent (see github/outbox.ts)
 //   accounts            people who signed in; an admin's encrypted GitHub token (production)
 //   repositories        repositories an admin turned ClaimBot on for (webhook created by us)
 //   locks               leases, so one server process runs the background routine
@@ -26,7 +27,7 @@
 // order, on every database. To change the schema, ADD a new step with the next number;
 // never edit a step that has shipped.
 
-import { isDuplicateKeyError, type Sql } from "./db.ts";
+import { isDuplicateKeyError, type Database, type Sql } from "./db.ts";
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS contributors (
@@ -135,6 +136,7 @@ const TABLES = [
 /** The board's tables, child tables first, so deleting everything never breaks a foreign key.
  *  accounts and repositories are not here: resetting the simulator must not sign anyone out. */
 export const ALL_TABLES_CHILD_FIRST = [
+  "github_outbox",
   "notifications",
   "watches",
   "away_periods",
@@ -205,6 +207,73 @@ export const MIGRATIONS: Migration[] = [
       )`);
     },
   },
+  {
+    // Nothing gets lost between GitHub and the board: saved webhooks and queued calls.
+    version: 4,
+    name: "webhook inbox, github outbox",
+    up: async (sql, create) => {
+      for (const column of [
+        "state VARCHAR(10) NOT NULL DEFAULT 'done'",
+        "payload TEXT NULL",
+        "attempts INT NOT NULL DEFAULT 0",
+        "next_attempt_at BIGINT NULL",
+        "last_error VARCHAR(500) NULL",
+      ]) {
+        await sql.run(`ALTER TABLE webhook_deliveries ADD COLUMN ${column}`);
+      }
+      await create(`CREATE TABLE github_outbox (
+        id               {pk},
+        action           VARCHAR(20) NOT NULL,
+        repo             VARCHAR(200) NOT NULL,
+        number           INT NOT NULL,
+        content          TEXT NOT NULL,
+        state            VARCHAR(10) NOT NULL DEFAULT 'pending',
+        attempts         INT NOT NULL DEFAULT 0,
+        next_attempt_at  BIGINT NOT NULL,
+        last_error       VARCHAR(500) NULL,
+        created_at       BIGINT NOT NULL
+      )`);
+      await sql.run("CREATE INDEX webhook_deliveries_due ON webhook_deliveries (state, next_attempt_at)");
+      await sql.run("CREATE INDEX github_outbox_due ON github_outbox (state, repo, number, id)");
+    },
+  },
+  {
+    // The board's two promises, kept by the database itself: one offer per person per round,
+    // one holder per issue. Plus an index for each way pages and the routine look rows up
+    // (PostgreSQL does not index foreign keys by itself).
+    version: 5,
+    name: "unique offers and holders, indexes",
+    up: async (sql) => {
+      // Repair duplicates an earlier version may have let in, or the indexes cannot be built.
+      const seen = new Set<string>();
+      for (const b of await sql.all<{ id: number; issue_id: number; round: number; login: string }>(
+        "SELECT id, issue_id, round, login FROM bids ORDER BY won DESC, id",
+      )) {
+        const key = `${b.issue_id}:${b.round}:${b.login.toLowerCase()}`;
+        if (seen.has(key)) await sql.run("DELETE FROM bids WHERE id = ?", [b.id]);
+        seen.add(key);
+      }
+      const held = new Set<number>();
+      for (const a of await sql.all<{ id: number; issue_id: number }>("SELECT id, issue_id FROM assignments WHERE ended_at IS NULL ORDER BY id")) {
+        if (held.has(a.issue_id)) await sql.run("UPDATE assignments SET ended_at = ?, outcome = 'cancelled' WHERE id = ?", [Date.now(), a.id]);
+        held.add(a.issue_id);
+      }
+      if (sql.dialect === "mysql") return; // no partial indexes there, and it is never production
+      for (const index of [
+        "UNIQUE INDEX bids_one_per_round ON bids (issue_id, round, LOWER(login))",
+        "UNIQUE INDEX assignments_one_holder ON assignments (issue_id) WHERE ended_at IS NULL",
+        "INDEX assignments_by_issue ON assignments (issue_id)",
+        "INDEX assignments_by_login ON assignments (LOWER(login))",
+        "INDEX bids_by_login ON bids (LOWER(login))",
+        "INDEX events_by_issue ON events (issue_id)",
+        "INDEX trust_events_by_login ON trust_events (LOWER(login))",
+        "INDEX notifications_by_login ON notifications (LOWER(login), created_at)",
+        "INDEX issues_by_status ON issues (status, bidding_closes_at)",
+      ]) {
+        await sql.run(`CREATE ${index}`);
+      }
+    },
+  },
 ];
 
 /** One CREATE TABLE, written once, adjusted for each database:
@@ -242,17 +311,30 @@ export const ALL_TABLES = [
  *    1. Row Level Security on every table, with no policies: the API's roles see nothing.
  *    2. No privileges at all for the API's roles (anon, authenticated) on our tables.
  *  ClaimBot's own connection owns the tables, and owners are not bound by RLS.
- *  Runs on every start (idempotent), so tables added by later migrations are covered too.
+ *  Checked on every start, so tables added by later migrations are covered too. Only what
+ *  is still open is changed: ALTER TABLE needs an exclusive lock, and taking that on every
+ *  serverless cold start would stall everyone who is reading.
  *  On plain PostgreSQL without those roles, step 2 is skipped. */
 export async function lockDownPostgres(sql: Sql): Promise<void> {
   if (sql.dialect !== "postgres") return;
-  for (const table of ALL_TABLES) await sql.run(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
+  const marks = ALL_TABLES.map(() => "?").join(", ");
+  const open = await sql.all<{ relname: string }>(
+    `SELECT relname FROM pg_class WHERE relkind = 'r' AND NOT relrowsecurity AND relnamespace = current_schema()::regnamespace AND relname IN (${marks})`,
+    ALL_TABLES,
+  );
+  for (const { relname } of open) await sql.run(`ALTER TABLE ${relname} ENABLE ROW LEVEL SECURITY`);
   const roles = (await sql.all<{ rolname: string }>("SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'authenticated')")).map(
     (r) => r.rolname,
   );
   if (!roles.length) return;
   const who = roles.join(", ");
-  for (const table of ALL_TABLES) await sql.run(`REVOKE ALL ON TABLE ${table} FROM ${who}`);
+  // An access list that names one of these roles looks like {postgres=arwd/postgres,anon=r/postgres}.
+  const granted = "relacl::text ~ '(anon|authenticated)='";
+  const tables = await sql.all<{ relname: string }>(
+    `SELECT relname FROM pg_class WHERE relkind = 'r' AND ${granted} AND relnamespace = current_schema()::regnamespace AND relname IN (${marks})`,
+    ALL_TABLES,
+  );
+  for (const { relname } of tables) await sql.run(`REVOKE ALL ON TABLE ${relname} FROM ${who}`);
   // The identity columns' sequences too, so nobody can read or advance them through the API.
   // Found through the dependency catalog, so tables without an id column (and therefore no
   // sequence) are simply not listed. Identity columns depend with type 'i', serial with 'a'.
@@ -260,10 +342,22 @@ export async function lockDownPostgres(sql: Sql): Promise<void> {
     `SELECT s.relname AS seq FROM pg_class s
        JOIN pg_depend d ON d.objid = s.oid AND d.deptype IN ('a', 'i')
        JOIN pg_class t ON t.oid = d.refobjid
-     WHERE s.relkind = 'S' AND t.relname IN (${ALL_TABLES.map(() => "?").join(", ")})`,
+     WHERE s.relkind = 'S' AND s.${granted} AND t.relname IN (${marks})`,
     ALL_TABLES,
   );
   for (const { seq } of seqs) await sql.run(`REVOKE ALL ON SEQUENCE ${seq} FROM ${who}`);
+}
+
+/** Migrations and lock-down, as one step: servers starting together take turns, and a step
+ *  that fails half way leaves nothing behind. */
+export async function prepareDatabase(db: Database): Promise<number[]> {
+  if (db.dialect === "mysql") return migrate(db); // MySQL cannot roll back CREATE TABLE
+  return db.transaction(async (sql) => {
+    if (sql.dialect === "postgres") await sql.all("SELECT pg_advisory_xact_lock(727001)");
+    const applied = await migrate(sql);
+    await lockDownPostgres(sql);
+    return applied;
+  });
 }
 
 /** Bring the database up to the latest schema. Safe to call on every start. */

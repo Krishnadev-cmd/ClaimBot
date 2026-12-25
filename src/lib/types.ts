@@ -110,6 +110,7 @@ export type ContributorDetail = Contributor & {
 };
 
 export type Health = {
+  agent: "ok" | "late"; // has the agent's routine finished lately?
   status: string;
   mode: "simulate" | "live";
   ai_enabled: boolean;
@@ -164,6 +165,8 @@ export type MyWork = {
 
 /** The admin page's view of the environment. Never contains a secret. */
 export type AdminInfo = {
+  /** Webhooks and GitHub calls not finished yet, given up on, and the latest reasons. */
+  delivery: { pending: number; failed: number; problems: string[] };
   env: "development" | "production";
   mode: "simulate" | "live";
   app_url: string;

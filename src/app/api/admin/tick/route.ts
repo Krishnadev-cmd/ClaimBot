@@ -4,6 +4,8 @@
 import { adminOnly, json } from "@/server/http";
 import { tick } from "@/server/runtime";
 
+export const maxDuration = 60;
+
 export function POST(request: Request) {
   return adminOnly(request, async () => {
     await tick();

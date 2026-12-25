@@ -216,23 +216,23 @@ export default async function HomePage() {
                 When a round closes, ClaimBot posts this table on the issue. Contributors see exactly why they won or lost, and how to do
                 better next time.
               </p>
-              <dl className="mt-8 space-y-4">
+              <ul className="mt-8 space-y-4">
                 {[
                   ["Trust", r.weight_trust, "bg-success", "How reliably they finished before. Everyone starts at 0.50."],
                   ["Speed", r.weight_speed, "bg-accent", "A shorter promise scores higher."],
                   ["Load", r.weight_load, "bg-done", `Fewer issues already held, at most ${r.max_active_issues}.`],
                 ].map(([k, w, c, d]) => (
-                  <div key={String(k)} className="flex gap-3">
+                  <li key={String(k)} className="flex gap-3">
                     <span className={`mt-2 size-2 shrink-0 rounded-full ${c}`} />
                     <div>
-                      <dt className="font-semibold">
+                      <p className="font-semibold">
                         {k} <span className="font-mono text-sm text-muted">{Math.round(Number(w) * 100)}%</span>
-                      </dt>
-                      <dd className="text-muted">{d}</dd>
+                      </p>
+                      <p className="text-muted">{d}</p>
                     </div>
-                  </div>
+                  </li>
                 ))}
-              </dl>
+              </ul>
             </header>
 
             <figure data-reveal style={order(1)} className="rounded-xl border border-line bg-canvas">

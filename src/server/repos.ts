@@ -54,7 +54,8 @@ export async function enabledRepos(sql: Sql): Promise<{ full_name: string; enabl
 /** Repositories the connected account administers, marked with whether ClaimBot is on. */
 export async function listRepos(sql: Sql, settings: Settings): Promise<RepoRow[]> {
   const tok = await token(sql, settings);
-  const res = await gh(tok, "GET", "/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member");
+  const page = (n: number) => gh(tok, "GET", `/user/repos?per_page=100&page=${n}&sort=pushed&affiliation=owner,collaborator,organization_member`);
+  const res = await page(1);
   if (!res.ok) {
     const data: unknown = await res.json().catch(() => null);
     const message = data && typeof data === "object" && "message" in data && typeof data.message === "string"
@@ -74,13 +75,14 @@ export async function listRepos(sql: Sql, settings: Settings): Promise<RepoRow[]
     console.error("[github repos]", { status: res.status, requestId });
     throw new RepoError(res.status === 401 ? 409 : 502, `GitHub answered ${res.status} listing repositories: ${message}. ${hint}`);
   }
-  const repos = (await res.json()) as {
-    full_name: string;
-    private: boolean;
-    description: string | null;
-    open_issues_count: number;
-    permissions?: { admin?: boolean };
-  }[];
+  type Found = { full_name: string; private: boolean; description: string | null; open_issues_count: number; permissions?: { admin?: boolean } };
+  const repos = (await res.json()) as Found[];
+  // GitHub gives 100 at a time; 1,000 is plenty for one picker.
+  for (let n = 2; n <= 10 && repos.length === (n - 1) * 100; n++) {
+    const more = await page(n);
+    if (!more.ok) break; // show what we have
+    repos.push(...((await more.json()) as Found[]));
+  }
   const on = new Set((await enabledRepos(sql)).map((r) => r.full_name.toLowerCase()));
   return repos
     .filter((r) => r.permissions?.admin) // creating a webhook needs admin rights on the repository
@@ -97,6 +99,13 @@ export async function enableRepo(sql: Sql, settings: Settings, fullName: string,
   if (!/^[\w.-]+\/[\w.-]+$/.test(fullName)) throw new RepoError(400, "not a repository name");
   if (!settings.githubWebhookSecret) throw new RepoError(409, "Set GITHUB_WEBHOOK_SECRET first, so GitHub signs every event");
   const tok = await token(sql, settings);
+  if (!settings.allowPrivateRepos) {
+    const found = await gh(tok, "GET", `/repos/${fullName}`);
+    if (!found.ok) throw new RepoError(502, `GitHub answered ${found.status} reading the repository`);
+    if (((await found.json()) as { private?: boolean }).private) {
+      throw new RepoError(409, "This repository is private, and everyone who signs in can see the board. Set ALLOW_PRIVATE_REPOS=true if that is fine here.");
+    }
+  }
   const res = await gh(tok, "POST", `/repos/${fullName}/hooks`, {
     name: "web",
     active: true,

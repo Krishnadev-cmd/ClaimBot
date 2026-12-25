@@ -21,7 +21,9 @@ console.log(`PostgreSQL ${rows[0].server_version} (PGlite) on 127.0.0.1:${port}`
 try {
   const child = spawn(process.execPath, [process.argv[2] ?? "scripts/test.mjs", ...process.argv.slice(3)], {
     stdio: "inherit",
-    env: { ...process.env, TEST_DATABASE_URL: `postgresql://postgres:postgres@127.0.0.1:${port}/postgres` },
+    // PGlite has one session: a second connection would step into the first one's statements.
+    // (One connection is also what each instance gets on Vercel.)
+    env: { ...process.env, DATABASE_POOL_MAX: "1", TEST_DATABASE_URL: `postgresql://postgres:postgres@127.0.0.1:${port}/postgres` },
   });
   const code = await new Promise((resolve, reject) => { child.on("exit", resolve); child.on("error", reject); });
   process.exitCode = code ?? 1;

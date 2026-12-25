@@ -40,6 +40,10 @@ export function claimRepeated(login: string): string {
   return `@${login} you already have an offer in this round, so I kept your first one.`;
 }
 
+export function claimTooShort(login: string): string {
+  return `@${login} please promise at least 1 hour, and claim again.`;
+}
+
 export function claimTooLong(login: string, maxDays: number): string {
   return `@${login} the longest promise allowed is ${maxDays} days. Please claim again with a shorter time.`;
 }

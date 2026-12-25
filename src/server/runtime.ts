@@ -20,8 +20,10 @@ import { connection } from "./auth.ts";
 import { loadSettings, productionProblems, type Settings } from "./config.ts";
 import { openDatabase, type Database, type Sql } from "./db.ts";
 import { FakeGitHub, LiveGitHub, type GitHubClient } from "./github/client.ts";
+import { OutboxGitHub, drainOutbox, saveCalls } from "./github/outbox.ts";
+import { drainInbox } from "./github/receive.ts";
 import { loadAway, saveNotices } from "./notices.ts";
-import { acquireLease, lockDownPostgres, migrate } from "./schema.ts";
+import { acquireLease, prepareDatabase } from "./schema.ts";
 import { Bot } from "./services/bot.ts";
 import * as checkins from "./services/checkins.ts";
 import { SIM_OUTSIDER } from "./sim-cast.ts";
@@ -89,9 +91,8 @@ export function database(): Promise<Database> {
       poolMax: s.settings.databasePoolMax,
     });
     try {
-      const applied = await migrate(db);
+      const applied = await prepareDatabase(db); // tables, and on Supabase no access for the public API roles
       if (applied.length) console.log(`ClaimBot database: applied schema step(s) ${applied.join(", ")}`);
-      await lockDownPostgres(db); // Supabase: RLS on, no access for the public API roles
       console.log(`ClaimBot database: ${db.dialect}${db.dialect === "sqlite" ? " (development; production uses Supabase)" : ""}`);
       return db;
     } catch (error) {
@@ -136,33 +137,98 @@ export function agent(): CheckInAgent {
 /** Run `fn` with a Bot inside one database transaction, one call at a time.
  *
  *  One referee at a time: a webhook and the background tick could otherwise both decide to
- *  close the same round. Chaining every call on one promise queue is the simplest fix that
- *  is correct for a single server process. With several processes you would use row locks
- *  (SELECT ... FOR UPDATE) instead. */
-export function run<T>(fn: (bot: Bot) => Promise<T>): Promise<T> {
+ *  close the same round. Two locks make sure of it. Calls in this process wait in a promise
+ *  queue; calls in other processes (Vercel runs several) wait for a PostgreSQL advisory lock
+ *  that ends with the transaction, so a crash can never leave it held.
+ *
+ *  Nothing is sent to GitHub in here: calls are saved with the change and sent after it. */
+export async function run<T>(fn: (bot: Bot) => Promise<T>): Promise<T> {
   const s = state();
-  const result = s.queue.then(async () => {
+  let queued = 0;
+  const value = await inTurn(async () => {
     const db = await database();
     return db.transaction(async (sql) => {
+      if (sql.dialect === "postgres") await sql.all("SELECT pg_advisory_xact_lock(727002)");
       const store = new Store(sql);
       const gh = await github(sql);
+      const outbox = new OutboxGitHub(gh.client);
       // Comments posted with a connected admin's token appear under that admin's login, so
       // that is the login whose comments ClaimBot must not read back as commands.
-      const bot = new Bot(store, gh.client, agent(), { ...s.settings, botLogin: gh.actsAs }, now);
+      const bot = new Bot(store, outbox, agent(), { ...s.settings, botLogin: gh.actsAs }, now);
       bot.away = await loadAway(sql, now());
-      const value = await fn(bot);
+      const result = await fn(bot);
       await store.flush(); // save every change before the transaction commits
       await saveNotices(sql, bot.notices, now()); // after the flush, so new issues have ids
-      return value;
+      await saveCalls(sql, outbox.calls, now());
+      queued = outbox.calls.length;
+      return result;
     });
   });
+  // The change is saved. Trouble from here on is retried by the routine, not reported as failure.
+  if (queued) await sendOutbox().catch((error) => console.error("sending to GitHub failed, will retry:", error));
+  return value;
+}
+
+/** Wait for every earlier change in this process, then work. */
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const s = state();
+  const result = s.queue.then(work);
   s.queue = result.catch(() => undefined); // a failed call must not block the next one
   return result;
 }
 
-/** One pass of the agent's routine. Called by the scheduler and by POST /api/admin/tick. */
-export async function tick(): Promise<void> {
-  await run(checkins.tick); // HTTP callers must see failures; the scheduler catches its own errors.
+/** One small write outside the rules (a webhook's bookkeeping). SQLite has a single
+ *  connection, so there it must wait its turn or it would join someone else's transaction. */
+export async function write<T>(fn: (sql: Sql) => Promise<T>): Promise<T> {
+  const db = await database();
+  return db.dialect === "sqlite" ? inTurn(() => fn(db)) : fn(db);
+}
+
+async function sendOutbox(): Promise<void> {
+  await drainOutbox(await database(), (await github()).client, now);
+}
+
+/** One pass of the agent's routine: saved webhooks, then every issue that is due, then calls
+ *  GitHub has not taken yet. Each issue is its own short transaction, so one that fails does
+ *  not hold back the others and webhooks can slip in between. Stops after `budgetMs`; the
+ *  next pass continues. Callers hear about failures once everything has had its turn. */
+export async function tick(budgetMs = 40_000): Promise<void> {
+  const stopAt = Date.now() + budgetMs;
+  const db = await database();
+  await github(); // no access to GitHub: say so, instead of quietly doing nothing
+  const errors: unknown[] = [];
+  const attempt = (work: Promise<unknown>) => work.catch((error) => errors.push(error));
+
+  await attempt(drainInbox(stopAt));
+  for (const id of await checkins.dueIssues(db, now())) {
+    if (Date.now() >= stopAt) break;
+    await attempt(run((bot) => checkins.tickIssue(bot, id)));
+  }
+  await attempt(sendOutbox());
+
+  const old = now() - 30 * 86_400_000;
+  await attempt(
+    write(async (sql) => {
+      await sql.run("DELETE FROM webhook_deliveries WHERE state <> 'pending' AND received_at < ?", [old]);
+      await sql.run("DELETE FROM github_outbox WHERE state = 'failed' AND created_at < ?", [old]);
+    }),
+  );
+  if (errors.length) throw errors[0];
+  // Remember when the routine last worked, for /api/health. Same owner, so this always renews.
+  await write((sql) => acquireLease(sql, "last_tick", "routine", 0, Date.now()));
+}
+
+/** On Vercel the timer below sleeps whenever nobody is visiting, so visits and webhooks also
+ *  move the routine along: at most once per TICK_SECONDS across all instances. An outside
+ *  scheduler is still needed for quiet periods (see README). */
+export async function nudge(): Promise<void> {
+  if (process.env.VERCEL !== "1") return;
+  try {
+    const visit = Math.random().toString(36).slice(2);
+    if (await acquireLease(await database(), "nudge", visit, settings().tickSeconds * 1000, Date.now())) await tick();
+  } catch (error) {
+    console.error("nudged tick failed:", error);
+  }
 }
 
 /** This process's name in the scheduler lease. */

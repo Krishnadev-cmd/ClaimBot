@@ -16,6 +16,9 @@ export const AUTH_LIMIT: Limit = { max: 20, windowMs: 60_000 };
 /** GitHub delivers bursts (a PR merge sends several events), so this one is generous. */
 export const WEBHOOK_LIMIT: Limit = { max: 300, windowMs: 60_000 };
 
+/** Changes a signed-in person makes from the dashboard. Each may post on GitHub as the bot. */
+export const WRITE_LIMIT: Limit = { max: 30, windowMs: 60_000 };
+
 /** Count one request for `key`. Returns how many seconds to wait, or 0 if it is allowed. */
 export function hit(key: string, limit: Limit, now = Date.now()): number {
   const w = windows.get(key);

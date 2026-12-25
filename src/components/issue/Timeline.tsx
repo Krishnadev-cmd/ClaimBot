@@ -78,7 +78,7 @@ export function Comment({
   const ai = tag?.startsWith("AI:") || tag?.startsWith("rules:");
   return (
     <div className="flex gap-4">
-      <Link href={bot ? "/rules" : `/contributors/${who}`} className="relative z-10 hidden shrink-0 md:block">
+      <Link href={bot ? "/rules" : `/contributors/${who}`} aria-label={bot ? "ClaimBot's rules" : `${who}'s record`} className="relative z-10 hidden shrink-0 md:block">
         <Avatar login={who} size="lg" />
       </Link>
       <div className={`min-w-0 flex-1 rounded-md border ${author ? "border-accent-em/50" : "border-line"} bg-canvas`}>

@@ -37,6 +37,9 @@ export type Settings = {
 
   // Who may bid
   claimers: "anyone" | "collaborators";
+  // Everyone who can sign in sees every issue on the board, so private repositories are
+  // refused unless the maintainer says that is fine for this deployment.
+  allowPrivateRepos: boolean;
 
   // Rules of the board
   triggerLabel: string;
@@ -140,6 +143,7 @@ export function loadSettings(): Settings {
     groqModel: text("GROQ_MODEL", "openai/gpt-oss-120b").trim() || "openai/gpt-oss-120b",
 
     claimers: oneOf("CLAIMERS", ["anyone", "collaborators"] as const, "anyone"),
+    allowPrivateRepos: bool("ALLOW_PRIVATE_REPOS", false),
 
     triggerLabel: text("TRIGGER_LABEL", "help wanted"),
     statusLabelPrefix: text("STATUS_LABEL_PREFIX", "claimbot:"),

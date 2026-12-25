@@ -62,7 +62,10 @@ export function BidPanel({ issueId, maxHours }: { issueId: number; maxHours: num
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!invalid) void run("/api/me/bid", { issueId, hours, pitch }, `Offer placed: ${fmt(hours)}`);
+        if (invalid) return;
+        void run("/api/me/bid", { issueId, hours, pitch }, `Offer placed: ${fmt(hours)}`).then(
+          (ok) => ok && setPreview((p) => p && { ...p, already_bid: true, can_bid: false }),
+        );
       }}
     >
       <fieldset>

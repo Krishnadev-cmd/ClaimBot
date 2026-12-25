@@ -25,7 +25,7 @@ export function verifySignature(secret: string, rawBody: string, header: string 
 type User = { login: string };
 export type Payload = {
   action?: string;
-  repository?: { full_name: string };
+  repository?: { full_name: string; private?: boolean };
   label?: { name: string };
   issue?: { number: number; title?: string; body?: string | null; html_url?: string; assignees?: User[]; pull_request?: unknown };
   comment?: { user: User; body?: string | null };
@@ -33,10 +33,39 @@ export type Payload = {
   review?: { state?: string };
 };
 
+/** Only the fields above: what is saved while a delivery waits to be handled. */
+export function essentials(p: Payload): Payload {
+  const user = (u?: User) => (u ? { login: u.login } : undefined);
+  return {
+    action: p.action,
+    repository: p.repository && { full_name: p.repository.full_name, private: p.repository.private },
+    label: p.label && { name: p.label.name },
+    issue: p.issue && {
+      number: p.issue.number,
+      title: p.issue.title,
+      body: p.issue.body,
+      html_url: p.issue.html_url,
+      assignees: p.issue.assignees?.map((u) => ({ login: u.login })),
+      pull_request: p.issue.pull_request ? true : undefined,
+    },
+    comment: p.comment && { user: { login: p.comment.user.login }, body: p.comment.body },
+    pull_request: p.pull_request && {
+      number: p.pull_request.number,
+      user: user(p.pull_request.user),
+      body: p.pull_request.body,
+      draft: p.pull_request.draft,
+      merged: p.pull_request.merged,
+    },
+    review: p.review && { state: p.review.state },
+  };
+}
+
 /** Returns a short description of what happened, for logs and the simulator. */
 export async function dispatch(bot: Bot, event: string, p: Payload): Promise<string> {
   const repo = p.repository?.full_name ?? "";
   const action = p.action ?? "";
+  // Everyone who signs in sees the whole board, so private work stays off it unless allowed.
+  if (p.repository?.private && !bot.settings.allowPrivateRepos) return "private repository, ignored";
   const trigger = bot.settings.triggerLabel.toLowerCase();
 
   if (event === "issues" && p.issue) {

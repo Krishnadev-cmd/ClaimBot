@@ -265,12 +265,14 @@ change those objects; `flush()` compares each row with how it was loaded and wri
 the changed ones (INSERT for new rows, UPDATE for changed ones).
 
 **Why.** A webhook and the tick could otherwise both close the same round. A promise queue
-is the simplest correct answer for one server process. The store lets the rules read like
+orders the calls in one process, and a PostgreSQL advisory lock orders the processes. The store lets the rules read like
 ordinary code (`a.waitingSince = null`) without an ORM, which would mean more packages and
 more concepts to learn.
 
-**Cost.** Only correct with a single process. With several instances you would switch to
-`SELECT … FOR UPDATE`. A slow Groq call (up to 30s) holds the queue.
+**Cost.** The whole board changes one step at a time. A slow Groq call (at most 6s) holds it.
+
+Calls to GitHub are not made in here: they are saved in `github_outbox` with the change and
+sent after the commit (`github/outbox.ts`), so a rollback sends nothing and an outage loses nothing.
 
 ### 21. Every bot message goes through `say()`
 
@@ -501,7 +503,7 @@ own features (auth, storage, realtime) are deliberately unused.
 
 | Limit | What to do about it |
 |---|---|
-| One process, one writer queue (a lease stops a second process running the routine, but its webhooks would race) | row locks (`SELECT … FOR UPDATE`) to run several instances |
+| One change to the board at a time, across all instances | a lock per repository instead of one for all |
 | Rate limits live in process memory | a shared store such as Redis, with several instances |
 | CSP allows inline scripts (Next.js streams data in them) | per-request nonces via middleware |
 | Slow AI calls hold the queue | call the model outside the transaction, then apply the decision in a short one |

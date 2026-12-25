@@ -10,13 +10,22 @@ import { getContributor } from "@/server/queries";
 
 export const dynamic = "force-dynamic";
 
+/** The login in the address; one that cannot be decoded ("%zz") belongs to nobody. */
+function loginOf(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    notFound();
+  }
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ login: string }> }) {
-  return { title: decodeURIComponent((await params).login) };
+  return { title: loginOf((await params).login) };
 }
 
 export default async function ContributorPage({ params }: { params: Promise<{ login: string }> }) {
   const { login } = await params;
-  const c = await getContributor(decodeURIComponent(login));
+  const c = await getContributor(loginOf(login));
   if (!c) notFound();
 
   return (
@@ -55,7 +64,7 @@ export default async function ContributorPage({ params }: { params: Promise<{ lo
               {c.history.map((h, i) => (
                 <li key={i} className={`label ${OUTCOME[h.outcome]?.tone ?? ""}`} title={`${h.before.toFixed(2)} → ${h.after.toFixed(2)}`}>
                   {OUTCOME[h.outcome]?.label ?? h.outcome}{" "}
-                  <span className="font-mono opacity-80">
+                  <span className="font-mono">
                     {h.after > h.before ? "+" : ""}
                     {(h.after - h.before).toFixed(2)}
                   </span>

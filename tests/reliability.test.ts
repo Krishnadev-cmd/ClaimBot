@@ -73,8 +73,11 @@ test("a business constraint conflict is not acknowledged as an already delivered
       return sql.run(text, params);
     },
   })));
-  await assert.rejects(receiveWebhook(delivery()), /issue conflict/);
-  assert.equal((await db.all("SELECT id FROM webhook_deliveries WHERE id = ?", ["burst-delivery"])).length, 0);
+  const answer = await receiveWebhook(delivery());
+  assert.equal(answer.status, 202);
+  assert.doesNotMatch(String(answer.body.result), /duplicate/);
+  const [saved] = await db.all("SELECT state, last_error FROM webhook_deliveries WHERE id = ?", ["burst-delivery"]);
+  assert.deepEqual({ ...saved }, { state: "pending", last_error: "issue conflict" }); // kept for a retry
 });
 
 test("overlapping routine calls produce one winner and one winning notification on one instance", async () => {

@@ -120,8 +120,10 @@ async function openPostgres(url: string, options: OpenOptions): Promise<Database
     }
     return out;
   };
-  // Booleans go into SMALLINT columns as 0/1, like the other databases.
-  const clean = (params: unknown[]) => params.map((p) => (typeof p === "boolean" ? Number(p) : p === undefined ? null : p));
+  // Booleans go into SMALLINT columns as 0/1, like the other databases. PostgreSQL refuses
+  // the NUL character in text, so one typed into a comment or an address is dropped.
+  const clean = (params: unknown[]) =>
+    params.map((p) => (typeof p === "string" ? p.replaceAll("\0", "") : typeof p === "boolean" ? Number(p) : p === undefined ? null : p));
 
   type Q = { query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[]; rowCount: number | null }> };
   const wrap = (q: Q): Sql => ({

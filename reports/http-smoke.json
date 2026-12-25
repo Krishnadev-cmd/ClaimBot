@@ -1,56 +1,56 @@
 {
-  "generatedAt": "2026-11-14T07:18:15.602Z",
+  "generatedAt": "2026-12-25T09:30:03.502Z",
   "scope": "Built Next.js app over localhost HTTP, development mode, SQLite, fake GitHub; excludes browser interaction and production OAuth.",
   "checks": [
     {
       "name": "signed-out dashboard redirects to login",
       "passed": true,
-      "ms": 102
+      "ms": 214
     },
     {
       "name": "development sign-in sets an HTTP-only session",
       "passed": true,
-      "ms": 24
+      "ms": 38
     },
     {
       "name": "demo seed and issue API agree",
       "passed": true,
-      "ms": 34
+      "ms": 88
     },
     {
       "name": "server renders /board",
       "passed": true,
-      "ms": 136
+      "ms": 110
     },
     {
       "name": "server renders /admin",
       "passed": true,
-      "ms": 28
+      "ms": 41
     },
     {
       "name": "server renders /me",
       "passed": true,
-      "ms": 28
+      "ms": 41
     },
     {
       "name": "server renders /calendar",
       "passed": true,
-      "ms": 25
+      "ms": 43
     },
     {
       "name": "server renders /contributors",
       "passed": true,
-      "ms": 18
+      "ms": 32
     },
     {
       "name": "server renders /rules",
       "passed": true,
-      "ms": 17
+      "ms": 35
     },
     {
       "name": "advancing time assigns the expected demo winner",
       "passed": true,
-      "ms": 41
+      "ms": 72
     }
   ]
 }

@@ -203,9 +203,13 @@ export async function getContributor(login: string): Promise<T.ContributorDetail
 export async function getHealth(): Promise<T.Health> {
   const s = settings();
   const db = await database();
-  await db.all("SELECT 1 AS ok"); // An initialized pool does not prove the database is still reachable.
+  // An initialized pool does not prove the database is still reachable, so ask it something:
+  // when did the agent's routine last finish?
+  const last = (await db.all<{ expires_at: number }>("SELECT expires_at FROM locks WHERE name = 'last_tick'"))[0];
+  const quiet = last ? Date.now() - Number(last.expires_at) : Infinity;
   return {
     status: "ok",
+    agent: quiet < Math.max(30 * 60_000, s.tickSeconds * 3000) ? "ok" : "late",
     mode: s.appMode,
     ai_enabled: s.llmEnabled,
     ai_model: s.llmEnabled ? s.groqModel : null,
@@ -273,7 +277,17 @@ export async function getAdminInfo(): Promise<T.AdminInfo> {
   const accounts = await db.all<{ login: string; name: string | null; avatar_url: string | null; last_login: number }>(
     "SELECT login, name, avatar_url, last_login FROM accounts ORDER BY last_login DESC LIMIT 50",
   );
+  const waiting = async (table: string, state: string) =>
+    Number((await db.all<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table} WHERE state = ?`, [state]))[0].n);
+  const problems = await db.all<{ action: string; repo: string; number: number; last_error: string | null }>(
+    "SELECT action, repo, number, last_error FROM github_outbox WHERE last_error IS NOT NULL ORDER BY id DESC LIMIT 5",
+  );
   return {
+    delivery: {
+      pending: (await waiting("github_outbox", "pending")) + (await waiting("webhook_deliveries", "pending")),
+      failed: (await waiting("github_outbox", "failed")) + (await waiting("webhook_deliveries", "failed")),
+      problems: problems.map((p) => `${p.action.replace("_", " ")} on ${p.repo}#${Number(p.number)}: ${p.last_error}`),
+    },
     env: s.appEnv,
     mode: s.appMode,
     app_url: s.appUrl,

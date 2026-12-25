@@ -1,0 +1,23 @@
+# Runs ClaimBot's routine from outside, for hosts that suspend timers (Vercel). Does nothing
+# until the CLAIMBOT_URL variable and the CLAIMBOT_ADMIN_TOKEN secret are set (see README).
+name: Agent routine
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: agent-routine
+
+jobs:
+  tick:
+    if: vars.CLAIMBOT_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: curl --fail-with-body --silent --show-error --max-time 90 -X POST -H "X-Admin-Token: $TOKEN" "$URL/api/admin/tick"
+        env:
+          URL: ${{ vars.CLAIMBOT_URL }}
+          TOKEN: ${{ secrets.CLAIMBOT_ADMIN_TOKEN }}

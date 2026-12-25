@@ -124,7 +124,7 @@ export function CalendarView({ calendar }: { calendar: Calendar }) {
                   }`}
                 >
                   {g.label}
-                  <span className="tabular-nums opacity-80">{counts(g.id)}</span>
+                  <span className="tabular-nums">{counts(g.id)}</span>
                 </button>
               );
             })}

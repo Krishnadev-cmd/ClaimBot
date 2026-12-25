@@ -60,13 +60,6 @@ export class Store {
     return rows[0] ? this.loadIssue(rows[0]) : null;
   }
 
-  async issuesWithStatus(statuses: readonly string[]): Promise<Issue[]> {
-    await this.flush();
-    const marks = statuses.map(() => "?").join(", ");
-    const rows = await this.sql.all(`SELECT * FROM issues WHERE status IN (${marks}) ORDER BY id`, [...statuses]);
-    return Promise.all(rows.map((row) => this.issues.find((i) => i.id === row.id) ?? this.loadIssue(row)));
-  }
-
   /** A brand-new issue. It gets its id on the next flush. */
   addIssue(fields: Pick<Issue, "repo" | "number" | "title" | "body" | "url">, now: number): Issue {
     const issue: Issue = {

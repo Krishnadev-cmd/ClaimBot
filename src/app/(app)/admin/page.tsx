@@ -56,7 +56,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         </Flash>
       )}
 
-      <div className="grid gap-8 md:grid-cols-[200px_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-8 md:grid-cols-[200px_minmax(0,1fr)]">
         <aside>
           <SettingsNav items={NAV} />
         </aside>
@@ -81,6 +81,19 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                 );
               })}
             </div>
+
+            {(info.delivery.failed > 0 || info.delivery.problems.length > 0) && (
+              <div className="box tone-red mt-4 p-4 text-sm">
+                <p className="font-semibold">
+                  GitHub delivery: {info.delivery.pending} waiting, {info.delivery.failed} given up
+                </p>
+                <ul className="mt-2 space-y-1 text-xs break-words text-muted">
+                  {info.delivery.problems.map((p, n) => (
+                    <li key={n}>{p}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <div className="box mt-4 overflow-hidden">
               <div className="box-header">

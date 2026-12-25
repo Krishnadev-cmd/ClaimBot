@@ -17,6 +17,7 @@ import type * as T from "../lib/types.ts";
 import { FINISHED, IssueStatus, Outcome } from "./core/enums.ts";
 import { humanizeHours } from "./core/commands.ts";
 import { TRUST_PRIOR, score, updateTrust } from "./core/scoring.ts";
+import { isDuplicateKeyError } from "./db.ts";
 import { ASSIGNMENTS, fromRow } from "./models.ts";
 import { getContributor, listIssues } from "./queries.ts";
 import { database, now, run, settings } from "./runtime.ts";
@@ -31,6 +32,15 @@ export class ActionError extends Error {
     this.status = status;
   }
 }
+
+/** A number that can be a row id (PostgreSQL's INTEGER ends at 2^31 - 1). */
+export const isId = (n: number) => Number.isInteger(n) && n > 0 && n <= 2_147_483_647;
+function needIssue(id: number): void {
+  if (!isId(id)) throw new ActionError(404, "issue not found");
+}
+
+/** One line of someone's text: control characters (PostgreSQL refuses NUL) and runs of space gone. */
+const oneLine = (text: string, max: number) => text.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, max);
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const key = (login: string) => login.toLowerCase();
@@ -61,7 +71,7 @@ export async function placeBid(login: string, issueId: number, hours: number, pi
   const preview = await bidPreview(login, issueId, hours);
   if (preview.already_bid) throw new ActionError(409, "you already made an offer in this round");
   if (!preview.can_bid) throw new ActionError(409, "this issue is not open for bids");
-  const clean = pitch.replace(/\s+/g, " ").trim().slice(0, 280);
+  const clean = oneLine(pitch, 280);
   return actAs(login, issueId, `/claim ${Math.round(hours)}h${clean ? ` ${clean}` : ""}`);
 }
 
@@ -75,17 +85,20 @@ export type ReplyKind = keyof typeof REPLIES;
 
 /** The one click answers on Your work. Only the holder may use them. */
 export async function quickReply(login: string, issueId: number, kind: ReplyKind, note = ""): Promise<string> {
-  if (!(kind in REPLIES)) throw new ActionError(400, "unknown reply");
+  if (!Object.hasOwn(REPLIES, kind)) throw new ActionError(400, "unknown reply");
+  needIssue(issueId);
   const db = await database();
   const holder = (await db.all<{ login: string }>("SELECT login FROM assignments WHERE issue_id = ? AND ended_at IS NULL", [issueId]))[0];
   if (!holder || !same(holder.login, login)) throw new ActionError(403, "only the holder can answer for this issue");
-  const extra = note.replace(/\s+/g, " ").trim().slice(0, 280);
+  const extra = oneLine(note, 280);
   const text = kind === "hand_back" ? REPLIES.hand_back : `${REPLIES[kind]}${extra ? ` ${extra}` : ""}`;
   return actAs(login, issueId, text);
 }
 
 // --- Bid preview -------------------------------------------------------------------------------------
 export async function bidPreview(login: string, issueId: number, hours: number): Promise<T.BidPreview> {
+  needIssue(issueId);
+  if (!Number.isFinite(hours) || hours < 1) throw new ActionError(400, "promise at least 1 hour");
   const s = settings();
   const db = await database();
   const issueRow = (
@@ -172,6 +185,7 @@ export async function notifications(login: string, limit = 30): Promise<{ items:
 
 export async function markRead(login: string, ids: number[] | "all"): Promise<void> {
   const db = await database();
+  if (ids !== "all") ids = ids.filter(isId).slice(0, 200);
   if (ids === "all") {
     await db.run("UPDATE notifications SET read_at = ? WHERE LOWER(login) = ? AND read_at IS NULL", [now(), key(login)]);
   } else if (ids.length) {
@@ -217,7 +231,7 @@ export async function setAway(login: string, from: number, until: number, note: 
     login,
     from,
     until,
-    note.replace(/\s+/g, " ").trim().slice(0, 200),
+    oneLine(note, 200),
     now(),
   ]);
 }
@@ -235,11 +249,16 @@ export async function watching(login: string): Promise<Set<number>> {
 }
 
 export async function setWatch(login: string, issueId: number, on: boolean): Promise<void> {
+  needIssue(issueId);
   const db = await database();
   await db.run("DELETE FROM watches WHERE LOWER(login) = ? AND issue_id = ?", [key(login), issueId]);
   if (on) {
     if (!(await db.all("SELECT id FROM issues WHERE id = ?", [issueId])).length) throw new ActionError(404, "issue not found");
-    await db.run("INSERT INTO watches (login, issue_id, created_at) VALUES (?, ?, ?)", [key(login), issueId, now()]);
+    try {
+      await db.run("INSERT INTO watches (login, issue_id, created_at) VALUES (?, ?, ?)", [key(login), issueId, now()]);
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) throw error; // a double click: already watching
+    }
   }
 }
 
@@ -534,7 +553,12 @@ export function calendarToken(login: string): string {
 export function loginFromToken(token: string): string | null {
   const dot = token.lastIndexOf(".");
   if (dot < 1) return null;
-  const login = decodeURIComponent(token.slice(0, dot));
+  let login: string;
+  try {
+    login = decodeURIComponent(token.slice(0, dot));
+  } catch {
+    return null;
+  }
   const expected = Buffer.from(calendarToken(login));
   const given = Buffer.from(token);
   return expected.length === given.length && timingSafeEqual(expected, given) ? login : null;

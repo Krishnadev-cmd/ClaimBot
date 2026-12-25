@@ -40,6 +40,11 @@ export async function placeBid(bot: Bot, issue: Issue, login: string, hours: num
     await bot.say(issue, msg.claimNotCollaborator(login));
     return;
   }
+  if (hours < 1) {
+    // Speed counts, so "0 hours" would otherwise win the round with a promise nobody can keep.
+    await bot.say(issue, msg.claimTooShort(login));
+    return;
+  }
   if (hours > bot.rules.maxClaimHours) {
     await bot.say(issue, msg.claimTooLong(login, bot.settings.maxClaimDays));
     return;

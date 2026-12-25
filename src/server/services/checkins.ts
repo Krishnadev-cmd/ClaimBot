@@ -1,7 +1,7 @@
 // The AI agent's routine: let time pass, check in, and act on replies.
 //
-// `tick()` runs every TICK_SECONDS (see scheduler.ts). For every issue whose holder's
-// clock is running it makes at most one move:
+// The routine (runtime.ts `tick()`) runs every TICK_SECONDS. For every issue whose holder's
+// clock is running, `tickIssue()` makes at most one move:
 //
 //     waiting for an answer for 2 x grace  -> release the holder (ABANDONED)
 //     waiting for an answer for 1 x grace  -> mark STALLED and warn once
@@ -21,22 +21,42 @@ import type { Decision } from "../ai/agent.ts";
 import type { Situation } from "../ai/prompts.ts";
 import * as msg from "../core/messages.ts";
 import { IssueStatus, Outcome, Verdict, WATCHED } from "../core/enums.ts";
+import type { Sql } from "../db.ts";
 import type { Assignment, Event, Issue } from "../models.ts";
 import { HOUR, hoursBetween, type Bot } from "./bot.ts";
 import * as market from "./market.ts";
 
-/** Idempotent: safe to call as often as you like. */
-export async function tick(bot: Bot): Promise<void> {
+/** Hours before the deadline at which the holder gets a reminder. */
+const DUE_SOON_HOURS = 12;
+
+/** The issues that may need a move now: rounds that are over, and holders who owe an answer,
+ *  are near their deadline or are due a check-in. Everything else is left alone. */
+export async function dueIssues(sql: Sql, now: number): Promise<number[]> {
+  const rounds = await sql.all<{ id: number }>("SELECT id FROM issues WHERE status = ? AND bidding_closes_at <= ? ORDER BY id", [
+    IssueStatus.BIDDING,
+    now,
+  ]);
+  const held = await sql.all<{ id: number }>(
+    `SELECT i.id FROM assignments a JOIN issues i ON i.id = a.issue_id
+     WHERE a.ended_at IS NULL AND i.status IN (${WATCHED.map(() => "?").join(", ")})
+       AND (a.waiting_since IS NOT NULL OR a.due_at <= ? OR a.next_checkin_at <= ?)
+     ORDER BY i.id`,
+    [...WATCHED, now + DUE_SOON_HOURS * HOUR, now],
+  );
+  return [...rounds, ...held].map((r) => Number(r.id));
+}
+
+/** At most one move for this issue. Looks at it afresh, so it is safe to call any time. */
+export async function tickIssue(bot: Bot, id: number): Promise<void> {
+  const issue = await bot.store.getIssue(id);
+  if (!issue) return;
   const now = bot.now();
-
-  for (const issue of await bot.store.issuesWithStatus([IssueStatus.BIDDING])) {
+  if (issue.status === IssueStatus.BIDDING) {
     if (issue.biddingClosesAt !== null && now >= issue.biddingClosesAt) await market.closeBidding(bot, issue);
+    return;
   }
-
-  for (const issue of await bot.store.issuesWithStatus(WATCHED)) {
-    const a = bot.holder(issue);
-    if (a) await watch(bot, issue, a, now);
-  }
+  const a = bot.holder(issue);
+  if (a && WATCHED.includes(issue.status)) await watch(bot, issue, a, now);
 }
 
 export async function watch(bot: Bot, issue: Issue, a: Assignment, now: number): Promise<void> {
@@ -81,7 +101,7 @@ export async function watch(bot: Bot, issue: Issue, a: Assignment, now: number):
     );
     return;
   }
-  if (a.dueAt - now <= bot.hours(12)) {
+  if (a.dueAt - now <= bot.hours(DUE_SOON_HOURS)) {
     bot.notify(
       a.login,
       "due_soon",

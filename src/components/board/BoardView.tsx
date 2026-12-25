@@ -118,7 +118,7 @@ export function BoardView({ issues, now, me }: { issues: IssueCard[]; now: strin
                 }`}
               >
                 {f.label}
-                <span className="tabular-nums opacity-80">{n}</span>
+                <span className="tabular-nums">{n}</span>
               </button>
             );
           })}

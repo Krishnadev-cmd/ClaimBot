@@ -37,19 +37,19 @@ export default async function BoardPage() {
         </div>
       </div>
 
-      <dl className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">
+      <ul className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-4">
         {stats.map((s) => (
-          <div key={s.label} className={`${s.tone} flex items-center gap-3 bg-canvas px-4 py-3`}>
+          <li key={s.label} className={`${s.tone} flex items-center gap-3 bg-canvas px-4 py-3`}>
             <span className="inline-flex size-9 items-center justify-center rounded-md bg-(--t-bg) text-(--t-fg)">
               <Icon name={s.icon} />
             </span>
             <div>
-              <dd className="text-xl font-semibold">{s.value}</dd>
-              <dt className="mt-1 text-xs text-muted">{s.label}</dt>
+              <p className="text-xl font-semibold">{s.value}</p>
+              <p className="mt-1 text-xs text-muted">{s.label}</p>
             </div>
-          </div>
+          </li>
         ))}
-      </dl>
+      </ul>
 
       {issues.length === 0 ? (
         <div className="box ">

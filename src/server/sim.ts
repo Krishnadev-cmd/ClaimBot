@@ -7,9 +7,9 @@
 import { TRUST_PRIOR } from "./core/scoring.ts";
 import { dispatch, type Payload } from "./github/webhooks.ts";
 import { SIM_OUTSIDER, SIM_REPO } from "./sim-cast.ts";
-import { advanceClock, fakeGitHub, resetClock, run, settings } from "./runtime.ts";
+import { advanceClock, fakeGitHub, resetClock, run, settings, tick } from "./runtime.ts";
 import { ALL_TABLES_CHILD_FIRST } from "./schema.ts";
-import * as checkins from "./services/checkins.ts";
+import * as market from "./services/market.ts";
 
 /** Thrown for a bad simulator request; the route turns it into an HTTP error. */
 export class SimError extends Error {
@@ -62,7 +62,7 @@ export async function advance(hours: number): Promise<void> {
   const steps = [...Array(Math.floor(hours)).fill(1), ...(hours % 1 ? [hours % 1] : [])];
   for (const step of steps) {
     advanceClock(step);
-    await run(checkins.tick);
+    await tick();
   }
 }
 
@@ -185,8 +185,9 @@ async function issueNumber(issueId: number): Promise<number> {
 /** Pretend the bidding window is over for one issue, without moving the clock. */
 async function closeRoundNow(number: number): Promise<void> {
   await run(async (bot) => {
-    (await bot.store.findIssue(SIM_REPO, number))!.biddingClosesAt = bot.now();
-    await checkins.tick(bot);
+    const issue = (await bot.store.findIssue(SIM_REPO, number))!;
+    issue.biddingClosesAt = bot.now();
+    await market.closeBidding(bot, issue);
   });
 }
 

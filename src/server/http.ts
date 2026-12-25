@@ -7,8 +7,8 @@
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { AuthError, SESSION_COOKIE, readCurrentSession, type Session } from "./auth.ts";
-import { ActionError } from "./me.ts";
-import { clientIp, hit, type Limit } from "./ratelimit.ts";
+import { ActionError, isId } from "./me.ts";
+import { WRITE_LIMIT, clientIp, hit, type Limit } from "./ratelimit.ts";
 import { RepoError } from "./repos.ts";
 import { settings } from "./runtime.ts";
 import { SimError } from "./sim.ts";
@@ -29,6 +29,7 @@ export async function handle(work: () => Promise<Response>): Promise<Response> {
     if (error instanceof SimError || error instanceof AuthError || error instanceof RepoError || error instanceof ActionError) {
       return fail(error.status, error.message);
     }
+    if (error instanceof URIError) return fail(400, "malformed address"); // "%zz" in a path
     const ref = randomBytes(4).toString("hex");
     console.error(`[error ${ref}]`, error);
     if (settings().appEnv === "production") {
@@ -72,6 +73,8 @@ export function adminOnly(request: Request, work: (who: string) => Promise<Respo
 export function signedIn(request: Request, work: (login: string) => Promise<Response>): Promise<Response> {
   const session = sessionOf(request);
   if (!session) return Promise.resolve(fail(401, "sign in first"));
+  const tooMany = request.method === "GET" ? null : over(`write:${session.login.toLowerCase()}`, WRITE_LIMIT);
+  if (tooMany) return Promise.resolve(tooMany);
   return handle(() => work(session.login));
 }
 
@@ -91,7 +94,11 @@ export function simulateOnly(work: () => Promise<Response>): Promise<Response> {
 
 /** 429 with Retry-After when this client has used up `limit` for `bucket`, else null. */
 export function limited(request: Request, bucket: string, limit: Limit): Response | null {
-  const wait = hit(`${bucket}:${clientIp(request)}`, limit);
+  return over(`${bucket}:${clientIp(request)}`, limit);
+}
+
+function over(key: string, limit: Limit): Response | null {
+  const wait = hit(key, limit);
   if (!wait) return null;
   return Response.json(
     { detail: "Too many requests. Please wait and try again." },
@@ -99,20 +106,23 @@ export function limited(request: Request, bucket: string, limit: Limit): Respons
   );
 }
 
-/** The JSON body of a request, or {} if there is none. */
+/** The JSON object in a request, or {} if there is none. */
 export async function body<T = Record<string, unknown>>(request: Request): Promise<T> {
   const text = await request.text();
   if (!text) return {} as T;
+  let value: unknown;
   try {
-    return JSON.parse(text) as T;
+    value = JSON.parse(text);
   } catch {
     throw new SimError(400, "body is not JSON");
   }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new SimError(400, "body must be a JSON object");
+  return value as T;
 }
 
 /** "/issues/12" -> 12, or a 404 for anything that is not a whole number. */
 export function idFrom(raw: string): number {
   const id = Number(raw);
-  if (!Number.isInteger(id) || id <= 0) throw new SimError(404, "issue not found");
+  if (!isId(id)) throw new SimError(404, "issue not found");
   return id;
 }

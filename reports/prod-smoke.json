@@ -1,0 +1,102 @@
+{
+  "generatedAt": "2026-12-25T09:36:19.893Z",
+  "scope": "Production build and mode over localhost HTTP, PostgreSQL, stand-in GitHub. Load is one local machine, not a capacity claim.",
+  "checks": [
+    {
+      "name": "refuses to start when settings are missing",
+      "passed": true,
+      "ms": 1617
+    },
+    {
+      "name": "signed out: pages redirect, APIs refuse, health says little",
+      "passed": true,
+      "ms": 564
+    },
+    {
+      "name": "simulator and test users are closed",
+      "passed": true,
+      "ms": 64
+    },
+    {
+      "name": "security headers",
+      "passed": true,
+      "ms": 19
+    },
+    {
+      "name": "GitHub sign-in: state must match, cookie is locked down, roles hold",
+      "passed": true,
+      "ms": 118
+    },
+    {
+      "name": "webhooks: signature required, answered fast, handled once, private repositories ignored",
+      "passed": true,
+      "ms": 207
+    },
+    {
+      "name": "a bid from the dashboard reaches GitHub",
+      "passed": true,
+      "ms": 71
+    },
+    {
+      "name": "GitHub down and the server killed: nothing is lost",
+      "passed": true,
+      "ms": 61059
+    },
+    {
+      "name": "the scheduler's token works, a wrong one does not, health reports the routine",
+      "passed": true,
+      "ms": 27
+    },
+    {
+      "name": "hostile input never causes a server error",
+      "passed": true,
+      "ms": 693
+    },
+    {
+      "name": "issue text from GitHub is escaped",
+      "passed": true,
+      "ms": 120
+    },
+    {
+      "name": "rate limits answer 429",
+      "passed": true,
+      "ms": 47
+    },
+    {
+      "name": "authenticated load without errors",
+      "passed": true,
+      "ms": 12445
+    },
+    {
+      "name": "no secret in the server log",
+      "passed": true,
+      "ms": 0
+    }
+  ],
+  "load": [
+    {
+      "users": 10,
+      "requests": 453,
+      "perSecond": 113,
+      "p50": 107,
+      "p95": 146,
+      "errors": 0
+    },
+    {
+      "users": 25,
+      "requests": 522,
+      "perSecond": 131,
+      "p50": 235,
+      "p95": 296,
+      "errors": 0
+    },
+    {
+      "users": 50,
+      "requests": 550,
+      "perSecond": 138,
+      "p50": 464,
+      "p95": 542,
+      "errors": 0
+    }
+  ]
+}

@@ -14,12 +14,15 @@
     "test:load": "node scripts/load-smoke.mjs",
     "test:load:postgres": "node scripts/test-postgres.mjs scripts/load-smoke.mjs",
     "test:http": "node scripts/http-smoke.mjs",
+    "test:prod": "node scripts/test-postgres.mjs scripts/prod-smoke.mjs",
+    "test:browser": "node scripts/browser-smoke.mjs",
+    "test:race": "node scripts/race-postgres.mjs",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs"
   },
   "dependencies": {
     "@phosphor-icons/react": "2.1.7",
     "@vercel/functions": "3.11.2",
-    "mysql2": "3.24.6",
+    "mysql2": "3.27.0",
     "next": "16.4.5",
     "pg": "8.23.1",
     "react": "19.2.8",
@@ -33,8 +36,10 @@
     "@types/pg": "8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "axe-core": "4.14.0",
     "eslint": "^9",
     "eslint-config-next": "16.4.5",
+    "playwright-core": "1.66.1",
     "tailwindcss": "^4",
     "typescript": "^5"
   },

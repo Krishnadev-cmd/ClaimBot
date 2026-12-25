@@ -10,7 +10,8 @@ For a walkthrough with actions and expected results, see the [user testing guide
 
 Before onboarding real maintainers, read the [production readiness assessment](docs/PRODUCTION_READINESS.md)
 and [maintainer launch plan](docs/LAUNCH_PLAN.md). Repeatable local checks are available with
-`npm test`, `npm run test:postgres`, `npm run test:load:postgres`, and (after building) `npm run test:http`.
+`npm test`, `npm run test:postgres`, `npm run test:load:postgres`, and (after building)
+`npm run test:http`, `npm run test:prod` and `npm run test:browser` (needs Chrome).
 
 | | Development (`APP_ENV=development`, the default) | Production (`APP_ENV=production`) |
 |---|---|---|
@@ -138,12 +139,11 @@ with how it was read, for example `AI: needs time` or `rules: working`.
    In production ClaimBot **refuses to start** if any of these is missing or too weak, and
    prints one line per problem, so a misconfigured server never runs half working.
 4. **Build and start** it as a long-running server: `npm run build` then `npm start`
-   (Node 22.13 or newer). Run **one** instance: the agent's timer and the one-writer queue
-   live in that process. If a second instance is started by mistake, a database lease keeps
-   it from running the agent's routine twice, but webhooks would still race, so do not
-   scale out. It must be reachable from GitHub over https; for a trial use a tunnel such as
+   (Node 22.13 or newer). Several instances may share one database: a PostgreSQL lock lets
+   them change the board one at a time (`npm run test:race`). It must be reachable from GitHub over https; for a trial use a tunnel such as
    `ngrok http 3000` and set `APP_URL` to the tunnel's address. Point your host's health
-   check at `/api/health` (200 when the database answers, 503 when it does not).
+   check at `/api/health` (200 when the database answers, 503 when it does not), and alert
+   when its `agent` field says `late`: the routine has not finished for 30 minutes.
 5. **Sign in** with GitHub as an admin, open **Admin**, and press **Connect GitHub**. GitHub
    asks for `repo` and `admin:repo_hook`; that token (stored encrypted) is what ClaimBot
    uses to comment, assign, label and create webhooks. Best practice: sign in as a dedicated
@@ -171,10 +171,15 @@ try again. This does not retry application writes or resolve a paused/unreachabl
 For connection timeouts, also check Supabase project status, connection usage and network
 restrictions. `/api/health` returns 200 when connected and 503 when unavailable.
 
-The agent's background timer and the in-process write queue still require a single
-long-running server for reliable production operation. Vercel can suspend timers and
-run multiple instances; these pool safeguards do not provide background scheduling or
-cross-instance write serialization.
+**Vercel needs an outside scheduler.** It suspends the agent's timer when nobody is
+visiting. Visits and webhooks move the routine along, but in a quiet period nobody would be
+checked in on. `.github/workflows/agent-tick.yml` calls the routine every 10 minutes once you:
+
+1. set `ADMIN_TOKEN` (a random string) in Vercel's Production environment and redeploy;
+2. in the GitHub repository, add the variable `CLAIMBOT_URL` (your `APP_URL`) and the secret
+   `CLAIMBOT_ADMIN_TOKEN` (the same token) under Settings → Secrets and variables → Actions.
+
+Any other scheduler works too: `POST /api/admin/tick` with the header `X-Admin-Token`.
 
 The checked-in `vercel.json` selects Mumbai (`bom1`) to match this deployment's Supabase
 region (`ap-south-1`). If you move the database, update the function region too. This avoids
@@ -210,8 +215,14 @@ with the correct trusted CA; do not disable certificate verification to run the 
   `/api/rules`) need a session; `/api/health` stays public but says only `ok`.
 - **Closed doors**: the simulator and test-user sign-in answer 404; admin routes need an
   admin session or `X-Admin-Token` (compared in constant time).
-- **Webhooks**: refused unless signed with `GITHUB_WEBHOOK_SECRET`; retries are ignored.
-- **Rate limits** per client address: 20 sign-in requests and 300 webhook deliveries a minute
+- **Webhooks**: refused unless signed with `GITHUB_WEBHOOK_SECRET`; saved before GitHub gets its
+  answer, handled once, and tried again if handling fails.
+- **Calls to GitHub**: saved with the board change and sent after it, in order per issue. An
+  outage or rate limit means a retry; a refusal is shown on the admin page.
+- **Private repositories**: refused unless `ALLOW_PRIVATE_REPOS=true`, because everyone who
+  signs in can read the whole board.
+- **Rate limits** per client address: 20 sign-in requests and 300 webhook deliveries a minute;
+  per signed-in person: 30 changes a minute, per instance
   (429 with `Retry-After` beyond that).
 - **Errors**: unexpected ones show "Something went wrong" and a reference; the server log has
   the full error under the same reference.

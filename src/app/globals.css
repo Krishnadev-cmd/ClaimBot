@@ -121,8 +121,8 @@
   --bg-accent-em: #1f6feb;
   --bg-accent-muted: rgba(56, 139, 253, 0.1);
   --fg-success: #3fb950;
-  --bg-success-em: #238636;
-  --bg-success-hover: #29903b;
+  --bg-success-em: #1f7a31; /* white text on it reads at 4.5:1 or better */
+  --bg-success-hover: #238636;
   --fg-attention: #d29922;
   --fg-severe: #db6d28;
   --fg-danger: #f85149;

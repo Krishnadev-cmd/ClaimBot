@@ -19,7 +19,7 @@ export async function chat(config: GroqConfig, system: string, user: string): Pr
       reasoning_effort: "low",
       include_reasoning: false,
     }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(6_000), // others may be waiting for the board; the keyword rules take over,
   });
   // Provider response bodies may contain user input; keep them out of server logs.
   if (!res.ok) throw new Error(`Groq API ${res.status}`);
